@@ -1,0 +1,33 @@
+/* Canvas 2.0: retain studio materials; only canvas-local controls change. */
+.ark-v2-stage { isolation:isolate; }
+.ark-v2-stage::after { background:none!important; }
+.ark-konva-surface { position:absolute;inset:0;z-index:5;outline:none;touch-action:none;overflow:hidden; }
+.ark-konva-surface .konvajs-content { position:absolute!important;inset:0; }
+.ark-v2-loading { position:absolute;inset:0;display:grid;place-items:center;color:var(--text-soft); }
+.ark-v2-inspector { position:absolute;z-index:12;display:flex;gap:6px;padding:8px;border:1px solid var(--theme-edge);border-radius:12px;background:var(--theme-dialog);box-shadow:0 5px 20px #0005;color:var(--text);font:500 11px/1.4 Manrope,sans-serif;cursor:default; }
+.ark-v2-inspector button,.ark-v2-inspector select,.ark-v2-inspector input:not([type=range]) { min-width:0;min-height:26px;padding:5px 7px;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);border-radius:6px;background:var(--theme-field);color:var(--text-soft);font:inherit; }
+.ark-v2-inspector button:hover:not(:disabled),.ark-v2-inspector button[aria-pressed=true] {color:var(--accent);border-color:var(--accent);}
+.ark-v2-inspector button:disabled {opacity:.4;}
+.ark-v2-inspector h4 { display:flex;align-items:center;gap:7px;font-size:13px;margin:0 0 5px;font-weight:700; }
+.ark-v2-inspector small { color:var(--muted);font-size:10px;overflow-wrap:anywhere; }
+.ark-v2-navigation {top:10px;left:10px;max-width:calc(100% - 75px);flex-wrap:wrap;}
+.ark-v2-image-actions {bottom:12px;left:12px;}
+.ark-v2-navigator {left:10px;top:54px;flex-direction:column;width:130px;}
+.ark-v2-navigator img {width:100%;max-height:100px;object-fit:contain;}
+.ark-v2-tool-panel {right:64px;top:50%;transform:translateY(-50%);width:min(224px,calc(100% - 80px));max-height:calc(100% - 24px);overflow:auto;flex-direction:column;overscroll-behavior:contain;}
+.ark-v2-range { display:flex;flex-direction:column;gap:2px; }
+.ark-v2-range span {display:flex;justify-content:space-between;}
+.ark-v2-range input {width:100%;accent-color:var(--accent);margin:0;min-height:16px;}
+.ark-v2-actions {display:flex;gap:4px;flex-wrap:wrap;}
+.ark-v2-actions button {flex:1;}
+.ark-v2-export {display:grid;gap:4px;}
+.ark-v2-cors {position:absolute;top:10px;right:65px;color:var(--text-soft);font-size:10px;background:var(--theme-field);padding:5px;border-radius:6px;}
+.ark-v2-stage .ark-board-host,.ark-infinite-board {position:absolute;inset:0;z-index:5;}
+.ark-infinite-board {background-color:var(--theme-base);background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px;}
+.ark-v2-board-tools {right:10px;top:10px;width:min(225px,calc(100% - 20px));max-height:calc(100% - 20px);overflow:auto;flex-direction:column;}
+.ark-v2-board-layers {max-height:140px;overflow:auto;display:grid;gap:4px;}
+.ark-v2-board-layers div {display:flex;gap:3px;}
+.ark-v2-board-layers div button:first-child {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ark-workspace-grid .workspace-tabs select {max-width:130px;background:var(--theme-field);color:var(--text);border:1px solid var(--line);border-radius:6px;}
+.ark-workspace-grid .workspace-tabs {overflow-x:auto;}
+@media(max-height:780px){.ark-canvas-overlay-tools .ark-canvas-toolbar{gap:1px}.ark-canvas-overlay-tools .ark-canvas-toolbar button{height:24px;}}

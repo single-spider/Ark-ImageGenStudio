@@ -31,7 +31,7 @@ async function imageRoute(route) {
     }
   })());
   const asset = await cache.get(url);
-  await route.fulfill({ status: 200, ...asset });
+  await route.fulfill({ status: 200, headers: {'Access-Control-Allow-Origin':'*'}, ...asset });
 }
 async function capture(page, name) {
   await page.mouse.move(0, 0);
@@ -77,7 +77,7 @@ async function scenario(size) {
   const prefix = width + 'x' + height;
   try {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    await page.locator('.stage-image').waitFor({ state: 'visible' });
+    await page.locator('[data-canvas-ready="true"]').waitFor({ state: 'visible' });
     await capture(page, prefix + '-library-open');
     const keyControls = await page.evaluate(()=>{
       const scroll=document.querySelector('.ark-controls-scroll')?.getBoundingClientRect();
@@ -132,7 +132,7 @@ async function scenario(size) {
       await page.getByRole('button', { name: 'Lock workspace layout' }).click();
       if (await page.locator('.ark-grid-handle:visible').count()) throw new Error('Layout handles visible after locking');
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('.stage-image').waitFor({ state: 'visible' });
+      await page.locator('[data-canvas-ready="true"]').waitFor({ state: 'visible' });
       if (Number(await tile.getAttribute('gs-y') || 0) !== afterDrag) throw new Error('Saved workspace was not restored');
       await capture(page, prefix + '-layout-persisted');
       await page.getByRole('button', { name: 'Edit workspace layout' }).click();
@@ -162,6 +162,30 @@ async function scenario(size) {
         await page.getByRole('button', { name: label, exact: true }).click();
         await capture(page, prefix + '-' + name);
       }
+      await page.getByRole('button',{name:'Crop and transform',exact:true}).click();
+      const view=await page.locator('.ark-konva-surface').boundingBox();
+      if(!view)throw Error('Konva canvas missing');
+      await page.mouse.move(view.x+view.width*.25,view.y+view.height*.3);
+      await page.mouse.down();await page.mouse.move(view.x+view.width*.5,view.y+view.height*.65,{steps:10});await page.mouse.up();
+      await capture(page,prefix+'-crop');
+      await page.getByRole('button',{name:'Apply crop',exact:true}).click();
+      await page.getByRole('button',{name:'Paint mask',exact:true}).click();
+      await page.mouse.move(view.x+view.width*.30,view.y+view.height*.35);await page.mouse.down();await page.mouse.move(view.x+view.width*.40,view.y+view.height*.5,{steps:10});await page.mouse.up();
+      await capture(page,prefix+'-mask-painted');
+      const maskDownload=page.waitForEvent('download');
+      await page.getByRole('button',{name:'Export mask',exact:true}).click();
+      const maskFile=await maskDownload; if(!maskFile.suggestedFilename().endsWith('-mask.png'))throw Error('Mask export failed');
+      await page.getByRole('button',{name:'Image adjustments',exact:true}).click();
+      await capture(page,prefix+'-adjustments');
+      await page.getByRole('button',{name:'Compare images',exact:true}).click();
+      await page.getByRole('combobox',{name:'Comparison mode'}).selectOption('split');
+      await capture(page,prefix+'-comparison-split');
+      await page.getByRole('tab',{name:'Board',exact:true}).click();
+      await page.getByRole('button',{name:'Add image',exact:true}).click();
+      await page.waitForTimeout(500);
+      await capture(page,prefix+'-board');
+      await page.getByRole('tab',{name:'Main image',exact:true}).click();
+      await page.getByRole('button',{name:'Pan image',exact:true}).click();
       await page.locator('button[title="Show iterations"]').click();
       await capture(page, prefix + '-iterations');
       await page.locator('button[title="Collapse iterations"]').click();

@@ -645,6 +645,11 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onCompareAsset={compareWith} onBranchAsset={branchFrom}
             onSendToReference={addAsReference} onDeleteAsset={deleteAsset}
             onToggleKeeper={toggleKeeper} onToast={toast}
+            onImportEdited={importGallery}
+            onAttachEdited={(file) => {
+              if (references.length >= (SEEDREAM_MODELS[model]?.max_reference_images ?? 10)) { toast('Reference limit reached'); return; }
+              importReference('ref-' + crypto.randomUUID(), file);
+            }}
           />}
           controls={<StudioControls visible={controlsOpen}
             assets={assets} references={references} onReferencePick={pickReference} prompt={prompt} negativePrompt={negativePrompt}

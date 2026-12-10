@@ -1,6 +1,6 @@
 export type StudioTheme = 'nocturne' | 'mineral' | 'ember' | 'graphite' | 'slate';
 export type WorkspaceTab = 'main' | 'reference' | 'extra';
-export type WorkspaceTool = 'pan' | 'inspect' | 'compare' | 'mask';
+export type WorkspaceTool = 'pan' | 'inspect' | 'compare' | 'mask' | 'crop' | 'adjust' | 'board';
 export type GalleryFilter = 'all' | 'keepers' | 'recent';
 export type AspectRatio = '1:1' | '4:3' | '3:4' | '3:2' | '2:3' | '16:9' | '9:16' | '21:9';
 export type CurationState = 'draft' | 'keeper' | 'final' | 'scratchpad' | 'trash' | 'archived';
