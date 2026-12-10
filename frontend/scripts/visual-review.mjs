@@ -175,6 +175,10 @@ async function scenario(size) {
       const maskDownload=page.waitForEvent('download');
       await page.getByRole('button',{name:'Export mask',exact:true}).click();
       const maskFile=await maskDownload; if(!maskFile.suggestedFilename().endsWith('-mask.png'))throw Error('Mask export failed');
+      const maskPath=await maskFile.path();
+      const {readFile}=await import('node:fs/promises');
+      const png=await readFile(maskPath);
+      if(png.readUInt32BE(16)<1||png.readUInt32BE(20)<1)throw Error('Mask export had invalid dimensions');
       await page.getByRole('button',{name:'Image adjustments',exact:true}).click();
       await capture(page,prefix+'-adjustments');
       await page.getByRole('button',{name:'Compare images',exact:true}).click();

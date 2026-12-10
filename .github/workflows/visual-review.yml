@@ -34,15 +34,6 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      # First branch run resolves the new dependency lock on a network-enabled runner.
-      - name: Resolve canvas dependencies
-        if: github.ref == 'refs/heads/feat/canvas-v2'
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/feat/canvas-v2'
-        with:
-          name: canvas-dependency-lock
-          path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: Install isolated visual test tooling

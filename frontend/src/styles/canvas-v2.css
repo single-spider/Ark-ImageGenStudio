@@ -31,3 +31,5 @@
 .ark-workspace-grid .workspace-tabs select {max-width:130px;background:var(--theme-field);color:var(--text);border:1px solid var(--line);border-radius:6px;}
 .ark-workspace-grid .workspace-tabs {overflow-x:auto;}
 @media(max-height:780px){.ark-canvas-overlay-tools .ark-canvas-toolbar{gap:1px}.ark-canvas-overlay-tools .ark-canvas-toolbar button{height:24px;}}
+
+.ark-v2-stage .ark-board-host[hidden] { display:none!important; }
