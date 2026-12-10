@@ -41,7 +41,8 @@ function paint(ctx:CanvasRenderingContext2D,s:Stroke){
 export function maskRaster(w:number,h:number,edit:Edit,overlay=false,imported?:HTMLImageElement|null){
  const raw=canvas(w,h),ctx=raw.getContext('2d',{willReadFrequently:!!imported})!;
  if(imported){ctx.drawImage(imported,0,0,w,h);const data=ctx.getImageData(0,0,w,h);for(let i=0;i<data.data.length;i+=4){const d=data.data;d[i+3]=Math.round((.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])*d[i+3]/255);d[i]=d[i+1]=d[i+2]=255;}ctx.putImageData(data,0,0);}
- edit.strokes.forEach(s=>paint(ctx,s));
+ // Composite each stroke once, so overlapping dabs do not multiply its opacity.
+ if(edit.strokes.length){const scratch=canvas(w,h),c=scratch.getContext('2d')!;for(const s of edit.strokes){c.clearRect(0,0,w,h);paint(c,{...s,opacity:100,erase:false});ctx.save();ctx.globalAlpha=s.opacity/100;ctx.globalCompositeOperation=s.erase?'destination-out':'source-over';ctx.drawImage(scratch,0,0);ctx.restore();}scratch.width=1;scratch.height=1;}
  let mask=raw;
  if(edit.feather>0){mask=canvas(w,h);const c=mask.getContext('2d')!;c.filter='blur('+edit.feather+'px)';c.drawImage(raw,0,0);}
  const out=canvas(w,h),c=out.getContext('2d')!;

@@ -25,6 +25,8 @@ export function LibraryTile({
       style={{ aspectRatio: libraryAspect(asset) }}
       onContextMenu={onContextMenu}
       data-asset-id={asset.id}
+      draggable={size === 'mini'}
+      onDragStart={event=>{if(size!=='mini')return;event.dataTransfer.setData('application/x-ark-asset-id',asset.id);event.dataTransfer.effectAllowed='copy';}}
     >
       <img src={fullRes ? asset.src : asset.thumb} alt="" loading={priority ? 'eager' : 'lazy'} decoding="async" draggable={false} />
       <button

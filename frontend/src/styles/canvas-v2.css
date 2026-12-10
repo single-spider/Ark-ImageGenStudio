@@ -38,3 +38,6 @@
 .ark-v2-navigator-image {position:relative;width:100%;line-height:0;}.ark-v2-navigator-image img {display:block;width:100%;height:auto;max-height:none;}.ark-v2-navigator-image span {position:absolute;box-shadow:0 0 0 1px #0a1018;outline:1px solid #dce9ff;background:#b3ceef12;pointer-events:none;}
 
 .ark-v2-mask-import {display:flex;flex-direction:column;gap:3px;color:var(--text-soft);}.ark-v2-mask-import input {width:100%;font-size:10px;}
+
+.ark-workspace-grid .workspace-tabs .workspace-tab { display:inline-flex;align-items:center;justify-content:center;gap:5px; }
+.ark-v2-board-layers span {flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;align-self:center;}

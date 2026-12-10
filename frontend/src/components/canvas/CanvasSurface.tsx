@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
-import {Stage,Layer,Group,Image as KImage,Rect as KRect,Line,Circle,Text} from 'react-konva';
+import {Stage,Layer,Group,Image as KImage,Rect as KRect,Line,Circle,Ellipse,Text} from 'react-konva';
 import {ArrowLeftRight,BookOpen,Brush,Crop,Download,Eraser,Eye,FlipHorizontal,FlipVertical,ImagePlus,Maximize2,Redo2,RotateCcw,RotateCw,ScanSearch,SlidersHorizontal,Undo2} from 'lucide-react';
 import type {StudioAsset,WorkspaceTool} from '../../types/studio';
 import {useCanvasDocuments,documentFor,fitScale,zoomAround,clampPoint,rectFrom,neutral,freshEdit,type Point,type Rect,type Stroke,type Edit,type Adjustments} from './document';
@@ -8,7 +8,7 @@ import {adjusted,maskRaster,imageRaster,asFile,downloadFile,canvas} from './rast
 import {useCanvasImage} from './useCanvasImage';
 
 interface Props {asset:StudioAsset;compare:StudioAsset;docId:string;tool:WorkspaceTool;onTool:(t:WorkspaceTool)=>void;onZoom:(n:number)=>void;onToast:(a:string,b?:string)=>void;onImport:(f:File)=>void;onAttach:(f:File)=>void;commands: {current:CanvasCommands|null};}
-export interface CanvasCommands {fit:()=>void;zoom:(factor:number)=>void;undo:()=>void;redo:()=>void;}
+export interface CanvasCommands {fit:()=>void;zoom:(factor:number)=>void;undo:()=>void;redo:()=>void;viewOptions:()=>void;}
 type Comparison='curtain'|'split'|'blink'|'difference';
 type Gesture={kind:'pan';start:Point;x:number;y:number}|{kind:'mask';stroke:Stroke}|{kind:'crop';start:Point}|{kind:'compare'};
 const isTextInput=(target:EventTarget|null)=>target instanceof HTMLElement&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName));
@@ -26,6 +26,7 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  const [cropDraft,setCropDraft]=useState<Rect|null>(null),[ratio,setRatio]=useState('free');
  const [hover,setHover]=useState<Point|null>(null),[lensZoom,setLensZoom]=useState(3),[lensSize,setLensSize]=useState(150),[pixel,setPixel]=useState('');
  const [comparison,setComparison]=useState<Comparison>('curtain'),[split,setSplit]=useState(50),[swapped,setSwapped]=useState(false),[blink,setBlink]=useState(false);
+ const [viewOptions,setViewOptions]=useState(false);
  const [navigator,setNavigator]=useState(false),[original,setOriginal]=useState(false),[draftAdjust,setDraftAdjust]=useState<Adjustments|null>(null);
  const [viewRotation,setViewRotation]=useState(0),[viewFlip,setViewFlip]=useState(false);
  const gesture=useRef<Gesture|null>(null),space=useRef(false);
@@ -45,7 +46,7 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  useEffect(()=>{onZoom(scale*100);},[scale,onZoom]);
  function fit(){setCamera(docId,{mode:'fit',scale:1,x:0,y:0});}
  function zoomBy(factor:number,point={x:size.width/2,y:size.height/2}){setCamera(docId,zoomAround(camera,scale,scale*factor,point,{x:size.width/2,y:size.height/2}));}
- useLayoutEffect(()=>{commands.current={fit,zoom:zoomBy,undo:()=>undo(docId),redo:()=>redo(docId)};return()=>{commands.current=null;};});
+ useLayoutEffect(()=>{commands.current={fit,zoom:zoomBy,undo:()=>undo(docId),redo:()=>redo(docId),viewOptions:()=>setViewOptions(v=>!v)};return()=>{commands.current=null;};});
  useEffect(()=>{const el=root.current;if(!el)return;const wheel=(e:WheelEvent)=>{if((e.target as HTMLElement).closest('.ark-v2-inspector'))return;e.preventDefault();if(gesture.current)return;const r=el.getBoundingClientRect();zoomBy(Math.exp(-Math.max(-200,Math.min(200,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?size.height:1)))*.0025),{x:e.clientX-r.left,y:e.clientY-r.top});};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);});
  useEffect(()=>{const down=(e:KeyboardEvent)=>{if(isTextInput(e.target))return;if(e.code==='Space'&&root.current?.contains(document.activeElement)){e.preventDefault();space.current=true;}if(!root.current?.contains(document.activeElement))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)redo(docId);else undo(docId);}else if(e.key==='0')fit();else if(e.key==='1')setCamera(docId,{mode:'manual',scale:1,x:0,y:0});else if(e.key==='Escape'){setCropDraft(null);setLive(null);gesture.current=null;onTool('pan');}};const up=(e:KeyboardEvent)=>{if(e.code==='Space')space.current=false;};window.addEventListener('keydown',down);window.addEventListener('keyup',up);return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);};});
  useEffect(()=>{if(tool!=='compare'||comparison!=='blink')return;const timer=window.setInterval(()=>setBlink(v=>!v),650);return()=>clearInterval(timer);},[tool,comparison]);
@@ -86,7 +87,14 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
       {tool==='compare'&&other.image?(comparison==='split'?<><Group clipX={0} clipY={0} clipWidth={size.width/2} clipHeight={size.height}>{scene(swapped?other.image:preview,-size.width/4,.5)}</Group><Group clipX={size.width/2} clipY={0} clipWidth={size.width/2} clipHeight={size.height}>{scene(swapped?preview:other.image,size.width/4,.5)}</Group><Line points={[size.width/2,0,size.width/2,size.height]} stroke="#aebacc" strokeWidth={1}/></>:comparison==='blink'?scene(blink?other.image:preview):comparison==='difference'?scene(diff??preview):<>{scene(swapped?other.image:preview)}<Group clipX={0} clipY={0} clipWidth={size.width*split/100} clipHeight={size.height}>{scene(swapped?preview:other.image)}</Group><Line points={[size.width*split/100,0,size.width*split/100,size.height]} stroke="#e5edf9" strokeWidth={1.5}/><Circle x={size.width*split/100} y={size.height/2} radius={14} fill="#303947" stroke="#dce5f2"/><Text x={size.width*split/100-8} y={size.height/2-7} text="↔" fill="white" fontSize={15}/></>):scene(preview)}
       {(tool==='mask'||tool==='crop')&&<Group x={cx} y={cy} scaleX={sx} scaleY={sy} rotation={rotation} offsetX={imageCenter.x} offsetY={imageCenter.y} clipX={0} clipY={0} clipWidth={w} clipHeight={h}>
        {tool==='mask'&&mask&&<KImage image={mask} width={w} height={h} opacity={overlay/100}/>}
-       {tool==='mask'&&live&&<Line points={live.points.flatMap(p=>[p.x,p.y])} stroke={live.erase?'#f3b6b6':'#78aaff'} strokeWidth={live.size} opacity={overlay/100} lineCap="round" lineJoin="round"/>}
+       {tool==='mask'&&live&&(()=>{
+        const bounds=rectFrom(live.points[0],live.points[live.points.length-1]);
+        const color=live.erase?'#f3b6b6':'#78aaff',opacity=overlay*live.opacity/10000;
+        if(live.shape==='rect')return <KRect {...bounds} fill={color} opacity={opacity}/>;
+        if(live.shape==='ellipse')return <Ellipse x={bounds.x+bounds.width/2} y={bounds.y+bounds.height/2} radiusX={bounds.width/2} radiusY={bounds.height/2} fill={color} opacity={opacity}/>;
+        if(live.shape==='lasso')return <Line points={live.points.flatMap(p=>[p.x,p.y])} closed fill={color} opacity={opacity}/>;
+        return <Line points={live.points.flatMap(p=>[p.x,p.y])} stroke={color} strokeWidth={live.size} opacity={opacity} lineCap="round" lineJoin="round"/>;
+       })()}
        {tool==='crop'&&cropDraft&&<><KRect {...cropDraft} fill="#8aa9ce22" stroke="#e2e9f3" strokeWidth={1/scale}/>{[1,2].map(i=><Group key={i}><Line points={[cropDraft.x+cropDraft.width*i/3,cropDraft.y,cropDraft.x+cropDraft.width*i/3,cropDraft.y+cropDraft.height]} stroke="#e5ecf4" strokeWidth={.7/scale}/><Line points={[cropDraft.x,cropDraft.y+cropDraft.height*i/3,cropDraft.x+cropDraft.width,cropDraft.y+cropDraft.height*i/3]} stroke="#e5ecf4" strokeWidth={.7/scale}/></Group>)}</>}
       </Group>}
     </Layer>
@@ -96,7 +104,7 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
     </Layer>
   </Stage>}
   {!readable&&image&&<span className="ark-v2-cors">View only · pixel export unavailable</span>}
-  {image&&<div className="ark-v2-inspector ark-v2-navigation" onPointerDown={e=>e.stopPropagation()}><button title="Fit viewport" onClick={fit}><Maximize2 size={14}/></button><button onClick={()=>setCamera(docId,{mode:'fill',scale:1,x:0,y:0})}>Fill</button><button onClick={()=>setCamera(docId,{mode:'manual',scale:1,x:0,y:0})}>1:1</button><button title="Rotate view" onClick={()=>setViewRotation(v=>(v+90)%360)}><RotateCw size={14}/></button><button title="Mirror view" onClick={()=>setViewFlip(v=>!v)}><FlipHorizontal size={14}/></button><button title="Toggle navigator" aria-pressed={navigator} onClick={()=>setNavigator(v=>!v)}><BookOpen size={14}/></button></div>}
+  {image&&viewOptions&&<div className="ark-v2-inspector ark-v2-navigation" onPointerDown={e=>e.stopPropagation()}><button title="Fit viewport" onClick={fit}><Maximize2 size={14}/></button><button onClick={()=>setCamera(docId,{mode:'fill',scale:1,x:0,y:0})}>Fill</button><button onClick={()=>setCamera(docId,{mode:'manual',scale:1,x:0,y:0})}>1:1</button><button title="Rotate view" onClick={()=>setViewRotation(v=>(v+90)%360)}><RotateCw size={14}/></button><button title="Mirror view" onClick={()=>setViewFlip(v=>!v)}><FlipHorizontal size={14}/></button><button title="Toggle navigator" aria-pressed={navigator} onClick={()=>setNavigator(v=>!v)}><BookOpen size={14}/></button></div>}
   {navigator&&image&&<div className="ark-v2-inspector ark-v2-navigator" onPointerDown={e=>e.stopPropagation()}><div className="ark-v2-navigator-image"><img src={asset.src} alt="Navigator"/>{(()=>{
   const a=toImage({x:0,y:0}),b=toImage({x:size.width,y:0}),c=toImage({x:0,y:size.height}),d=toImage({x:size.width,y:size.height});
   const left=Math.max(0,Math.min(a.x,b.x,c.x,d.x)),top=Math.max(0,Math.min(a.y,b.y,c.y,d.y));
@@ -113,6 +121,6 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
    <div className="ark-v2-actions"><button disabled={!doc.past.length} title="Undo edit" onClick={()=>undo(docId)}><Undo2 size={14}/></button><button disabled={!doc.future.length} title="Redo edit" onClick={()=>redo(docId)}><Redo2 size={14}/></button><button title="Reset edits" onClick={()=>{commit(docId,freshEdit());setCropDraft(null);}}>Reset edits</button></div>
    {tool!=='compare'&&tool!=='inspect'&&<div className="ark-v2-export"><button disabled={!readable} onClick={()=>void exportImage('download')}><Download size={14}/> Export PNG</button><button disabled={!readable} onClick={()=>void exportImage('clipboard')}>Copy image</button><button disabled={!readable} onClick={()=>void exportImage('import')}>Import edited copy</button></div>}
   </div>}
-  {tool==='pan'&&<div className="ark-v2-inspector ark-v2-image-actions" onPointerDown={e=>e.stopPropagation()}><button title="Undo edit" disabled={!doc.past.length} onClick={()=>undo(docId)}><Undo2 size={14}/></button><button title="Redo edit" disabled={!doc.future.length} onClick={()=>redo(docId)}><Redo2 size={14}/></button><button disabled={!readable} title="Export edited image" onClick={()=>void exportImage('download')}><Download size={14}/></button><button title="Open adjustments" onClick={()=>onTool('adjust')}><SlidersHorizontal size={14}/></button></div>}
+  {tool==='pan'&&viewOptions&&<div className="ark-v2-inspector ark-v2-image-actions" onPointerDown={e=>e.stopPropagation()}><button title="Undo edit" disabled={!doc.past.length} onClick={()=>undo(docId)}><Undo2 size={14}/></button><button title="Redo edit" disabled={!doc.future.length} onClick={()=>redo(docId)}><Redo2 size={14}/></button><button disabled={!readable} title="Export edited image" onClick={()=>void exportImage('download')}><Download size={14}/></button><button title="Open adjustments" onClick={()=>onTool('adjust')}><SlidersHorizontal size={14}/></button></div>}
  </div>;
 }

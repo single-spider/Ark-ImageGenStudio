@@ -188,7 +188,18 @@ async function scenario(size) {
       await page.getByRole('button',{name:'Add image',exact:true}).click();
       await page.waitForTimeout(500);
       await capture(page,prefix+'-board');
+      if(await page.locator('[data-board-layer]').count()!==1)throw Error('Board image not added');
+      await page.getByRole('button',{name:'Add image',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelectorAll('[data-board-layer]').length===2);
+      const boardExport=page.waitForEvent('download');await page.getByRole('button',{name:'Export composition',exact:true}).click();
+      const boardFile=await boardExport;if(boardFile.suggestedFilename()!=='ark-composition.png')throw Error('Board export failed');
       await page.getByRole('tab',{name:'Main image',exact:true}).click();
+      await page.getByRole('tab',{name:'Board',exact:true}).click();
+      if(await page.locator('[data-board-layer]').count()!==2)throw Error('Board lost on tab switch');
+      await page.getByRole('tab',{name:'Main image',exact:true}).click();
+      await page.getByRole('button',{name:'View and export options',exact:true}).click();
+      await capture(page,prefix+'-view-options');
+      await page.getByRole('button',{name:'View and export options',exact:true}).click();
       await page.getByRole('button',{name:'Pan image',exact:true}).click();
       await page.locator('button[title="Show iterations"]').click();
       await capture(page, prefix + '-iterations');
