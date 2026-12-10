@@ -6,3 +6,5 @@ First implementation intentionally separates local image edits from paid generat
 The first feature-branch CI run generates a real package-lock artifact. Commit that generated lockfile and remove the branch-only lock bootstrap before merging. Then run npm ci, production build and expanded Playwright captures, inspect screenshots and add pixel-level assertions. Do not declare completion based on compilation alone.
 
 Pass 2: resolved npm dependencies on the runner, checked in the resulting dependency entries, restored strict npm ci, corrected a navigator/clipboard naming collision, preserved aspect ratios in comparisons and kept the board mounted during tab switching. Added a basic PNG dimension assertion. Further testing still required.
+
+Pass 3: production build passed; first browser invocation was blocked by duplicate variable declarations in the test script. Fixed the harness and added a syntax gate. Implemented RGB histogram, viewport navigator bounds and matching-dimension grayscale mask import. All require browser review.

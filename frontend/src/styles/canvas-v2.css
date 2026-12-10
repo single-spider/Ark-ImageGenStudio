@@ -33,3 +33,8 @@
 @media(max-height:780px){.ark-canvas-overlay-tools .ark-canvas-toolbar{gap:1px}.ark-canvas-overlay-tools .ark-canvas-toolbar button{height:24px;}}
 
 .ark-v2-stage .ark-board-host[hidden] { display:none!important; }
+
+.ark-v2-histogram { width:100%;height:48px;display:block;background:var(--theme-field);border:1px solid var(--line);border-radius:6px; }
+.ark-v2-navigator-image {position:relative;width:100%;line-height:0;}.ark-v2-navigator-image img {display:block;width:100%;height:auto;max-height:none;}.ark-v2-navigator-image span {position:absolute;box-shadow:0 0 0 1px #0a1018;outline:1px solid #dce9ff;background:#b3ceef12;pointer-events:none;}
+
+.ark-v2-mask-import {display:flex;flex-direction:column;gap:3px;color:var(--text-soft);}.ark-v2-mask-import input {width:100%;font-size:10px;}

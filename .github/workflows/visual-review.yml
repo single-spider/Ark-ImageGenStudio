@@ -36,6 +36,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: node --check scripts/visual-review.mjs
       - name: Install isolated visual test tooling
         run: |
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1

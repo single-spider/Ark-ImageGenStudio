@@ -38,8 +38,10 @@ function paint(ctx:CanvasRenderingContext2D,s:Stroke){
  }
  ctx.restore();
 }
-export function maskRaster(w:number,h:number,edit:Edit,overlay=false){
- const raw=canvas(w,h),ctx=raw.getContext('2d')!;edit.strokes.forEach(s=>paint(ctx,s));
+export function maskRaster(w:number,h:number,edit:Edit,overlay=false,imported?:HTMLImageElement|null){
+ const raw=canvas(w,h),ctx=raw.getContext('2d',{willReadFrequently:!!imported})!;
+ if(imported){ctx.drawImage(imported,0,0,w,h);const data=ctx.getImageData(0,0,w,h);for(let i=0;i<data.data.length;i+=4){const d=data.data;d[i+3]=Math.round((.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])*d[i+3]/255);d[i]=d[i+1]=d[i+2]=255;}ctx.putImageData(data,0,0);}
+ edit.strokes.forEach(s=>paint(ctx,s));
  let mask=raw;
  if(edit.feather>0){mask=canvas(w,h);const c=mask.getContext('2d')!;c.filter='blur('+edit.feather+'px)';c.drawImage(raw,0,0);}
  const out=canvas(w,h),c=out.getContext('2d')!;

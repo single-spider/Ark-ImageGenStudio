@@ -5,7 +5,7 @@ export type Rect = Point & { width: number; height: number };
 export type Stroke = { points: Point[]; size: number; hardness: number; opacity: number; erase: boolean; shape: 'brush' | 'rect' | 'ellipse' | 'lasso' };
 export type Adjustments = { exposure: number; contrast: number; saturation: number; temperature: number; tint: number; highlights: number; shadows: number };
 export const neutral: Adjustments = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 };
-export type Edit = { crop: Rect | null; rotation: number; flipX: boolean; flipY: boolean; adjustments: Adjustments; strokes: Stroke[]; feather: number; invert: boolean };
+export type Edit = { crop: Rect | null; rotation: number; flipX: boolean; flipY: boolean; adjustments: Adjustments; strokes: Stroke[]; feather: number; invert: boolean; importedMask?: string };
 export type Camera = { mode: 'fit' | 'fill' | 'manual'; scale: number; x: number; y: number };
 type Document = { edit: Edit; past: Edit[]; future: Edit[]; camera: Camera };
 export const freshEdit = (): Edit => ({ crop:null,rotation:0,flipX:false,flipY:false,adjustments:{...neutral},strokes:[],feather:0,invert:false });
