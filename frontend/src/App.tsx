@@ -19,7 +19,7 @@ import Dock from './components/dock/Dock';
 import { mockStudioApi } from './lib/api';
 import { backendAssetToStudio } from './lib/backend-asset-mapper';
 import { createBrowserBackend, createDesktopBackend, detectLocalBackend, nativeOpenFolder } from './lib/backend-client';
-import type { BackendJob, BackendWorkflowLog } from './lib/backend-types';
+import type { BackendBootstrap, BackendJob, BackendWorkflowLog } from './lib/backend-types';
 import type { BrowserBridgeConnection } from './lib/browser-bridge';
 import { getLineage, getLineageWindow } from './lib/lineage';
 import {
@@ -39,6 +39,9 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   const isBrowserBridge = backend?.mode === 'browser-bridge';
 
   const [assets, setAssets] = useState<StudioAsset[]>(backend ? [] : mockAssets);
+  const [vaultCategories,setVaultCategories]=useState<BackendBootstrap['vault_categories']>([
+    ['Characters','Characters'],['Creatures','Creatures'],['Poses','Poses'],['Anatomy','Anatomy & Details'],['Outfits','Outfits & Props'],['Styles','Styles & Lighting']
+  ].map(([id,name],sort_order)=>({id,name,sort_order,icon:'folder',color:'#94a3b8'})));
   const [activeId, setActiveId] = useState(mockAssets[0].id);
   const [compareId, setCompareId] = useState(mockAssets[1].id);
   const [references, setReferences] = useState<ReferenceSlot[]>(
@@ -163,6 +166,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         ]);
         if (!active) return;
         setRawConfig(boot.config || {});
+        setVaultCategories(boot.vault_categories ?? []);
         setJobs(boot.jobs || []);
         setWorkflowLogs(logRes.logs || []);
         setTopApiKey(String(boot.config?.api_key ?? ''));
@@ -445,6 +449,19 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     attachReference(refId, asset.src, asset.id);
     setReferencePreviewId(refId);
     toast('Added to reference', asset.title);
+  }
+
+  async function saveVaultCategory(id:string,category:string|null){
+    try {
+      if(backend){
+        const response=await backend.patchAsset(id,category?{vault_category:category}:{clear_vault:true});
+        const mapped=backendAssetToStudio(response.asset,backend);
+        setAssets(current=>current.map(a=>a.id===id?mapped:a));
+      }else{
+        setAssets(current=>current.map(a=>a.id===id?{...a,vaultCategory:category}:a));
+      }
+      toast(category?'Reference category saved':'Reference category cleared');
+    } catch(error){toast('Reference category update failed',String(error));throw error;}
   }
 
   async function saveAssetTags(id:string,values:string[]){
@@ -739,7 +756,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         }] : []),
       ]}/>}
       {fullLibraryOpen && (
-        <FullLibrary onSaveTags={saveAssetTags}
+        <FullLibrary onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
           assets={assets}
           scratchpadAssets={scratchpadAssets}
           trashAssets={trashAssets}

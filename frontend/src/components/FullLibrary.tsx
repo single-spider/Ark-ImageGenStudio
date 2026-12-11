@@ -35,6 +35,8 @@ interface FullLibraryProps {
   onDelete: (id: string) => void;
   onImport: (file: File) => void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
+  vaultCategories: {id:string;name:string;color:string}[];
+  onSaveVaultCategory: (id:string,category:string|null)=>Promise<void>;
   onToast: (message: string, detail?: string) => void;
 }
 
@@ -52,10 +54,12 @@ export function FullLibrary({
   assets, scratchpadAssets, trashAssets, activeId, initialInspectId,
   selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect, onSpaceChange, onEmptyTrash, onClose,
   onSelect, onCompare, onAddReference, onToggleKeeper,
-  onDelete, onImport, onToast, onSaveTags,
+  onDelete, onImport, onToast, onSaveTags, vaultCategories,onSaveVaultCategory,
 }: FullLibraryProps) {
   const [scope, setScope] = useState<LibraryScope>('all');
   const [specialSpace, setSpecialSpace] = useState<'scratchpad' | 'trash' | null>(null);
+  const [vaultFilter,setVaultFilter]=useState<string|null>(null);
+  const [savingVault,setSavingVault]=useState(false);
   const [collection, setCollection] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [sort, setSort] = useState<LibrarySort>('newest');
@@ -113,10 +117,10 @@ export function FullLibrary({
     } satisfies Record<LibraryScope, number>;
   }, [catalog]);
 
-  const visible = useMemo(() => filterLibrary(catalog.filter(a=>matchesTagQuery(a.id,search,tags)), {
+  const visible = useMemo(() => filterLibrary(catalog.filter(a=>matchesTagQuery(a.id,search,tags)&&(!vaultFilter||(vaultFilter==='__all__'?!!a.vaultCategory:a.vaultCategory===vaultFilter))), {
     search:search.trim().toLowerCase().startsWith('tag:')?'':search, scope, collection: collection ?? undefined, model: model ?? undefined,
     sort, recentLimit: 36,
-  }), [catalog, collection, model, scope, search, sort,tags]);
+  }), [catalog, collection, model, scope, search, sort,tags,vaultFilter]);
 
   const selected = useMemo(() => catalogById.get(inspectedId ?? '')
     ?? assets.find((asset) => asset.id === resolveLibraryAssetId(inspectedId ?? ''))
@@ -177,6 +181,7 @@ export function FullLibrary({
   }, []);
 
   function selectScope(next: LibraryScope) {
+    setVaultFilter(null);
     setSpecialSpace(null);
     setScope(next);
     setCollection(null);
@@ -285,7 +290,7 @@ export function FullLibrary({
           <div className="ark-sidebar-section-label">QUICK VIEWS</div>
           <div className="ark-sidebar-nav">
             {views.map(({ id, label, icon: Icon }) => (
-              <button type="button" key={id} className={!specialSpace && scope === id && !collection && !model ? 'active' : ''} onClick={() => selectScope(id)}>
+              <button type="button" key={id} className={!specialSpace && !vaultFilter && scope === id && !collection && !model ? 'active' : ''} onClick={() => selectScope(id)}>
                 <Icon size={16}/><span>{label}</span><small>{scopeCounts[id]}</small>
               </button>
             ))}
@@ -293,18 +298,23 @@ export function FullLibrary({
 
           <div className="ark-sidebar-section-label">STAGING &amp; BIN</div>
           <div className="ark-sidebar-nav">
-            <button type="button" className={specialSpace === 'scratchpad' ? 'active' : ''} onClick={() => { setSpecialSpace('scratchpad'); setCollection(null); setModel(null); }}>
+            <button type="button" className={specialSpace === 'scratchpad' ? 'active' : ''} onClick={() => { setVaultFilter(null);setSpecialSpace('scratchpad'); setCollection(null); setModel(null); }}>
               <Layers size={16} style={{ color: '#60a5fa' }}/><span>Scratchpad</span><small>{scratchpadAssets.length}</small>
             </button>
-            <button type="button" className={specialSpace === 'trash' ? 'active' : ''} onClick={() => { setSpecialSpace('trash'); setCollection(null); setModel(null); }}>
+            <button type="button" className={specialSpace === 'trash' ? 'active' : ''} onClick={() => { setVaultFilter(null);setSpecialSpace('trash'); setCollection(null); setModel(null); }}>
               <Trash2 size={16} style={{ color: '#f87171' }}/><span>Garbage Bin</span><small>{trashAssets.length}</small>
             </button>
           </div>
 
+          <div className="ark-sidebar-section-label">REFERENCE VAULT</div>
+          <div className="ark-sidebar-nav ark-sidebar-folders">
+            <button type="button" className={vaultFilter==='__all__'?'active':''} onClick={()=>{selectScope('all');setSearch('');setVaultFilter('__all__');}}><FolderOpen size={15}/><span>All references</span><small>{assets.filter(a=>a.vaultCategory).length}</small></button>
+            {vaultCategories.map(category=><button type="button" key={category.id} className={vaultFilter===category.id?'active':''} onClick={()=>{selectScope('all');setSearch('');setVaultFilter(category.id);}}><Folder size={15} style={{color:category.color}}/><span>{category.name}</span><small>{assets.filter(a=>a.vaultCategory===category.id).length}</small></button>)}
+          </div>
           <div className="ark-sidebar-section-label">COLLECTIONS <span>{collections.length}</span></div>
           <div className="ark-sidebar-nav ark-sidebar-folders">
             {collections.map((name) => (
-              <button type="button" key={name} className={collection === name ? 'active' : ''} onClick={() => { setSpecialSpace(null); setScope('all'); setCollection(name); setModel(null); }}>
+              <button type="button" key={name} className={collection === name ? 'active' : ''} onClick={() => { setVaultFilter(null);setSpecialSpace(null); setScope('all'); setCollection(name); setModel(null); }}>
                 {collection === name ? <FolderOpen size={15}/> : <Folder size={15}/>}
                 <span>{name}</span><small>{collectionCounts.get(name) ?? 0}</small>
               </button>
@@ -314,13 +324,13 @@ export function FullLibrary({
           {tagCounts.length>0&&<>
             <div className="ark-sidebar-section-label">ASSET TAGS <span>{tagCounts.length}</span></div>
             <div className="ark-sidebar-nav ark-sidebar-tags">
-              {tagCounts.map(({name,count})=><button key={name.toLowerCase()} type="button" aria-label={'Filter tag '+name} className={search.toLowerCase()===('tag:'+name).toLowerCase()?'active':''} onClick={()=>{setSpecialSpace(null);setScope('all');setCollection(null);setModel(null);setSearch(search.toLowerCase()===('tag:'+name).toLowerCase()?'':'tag:'+name);}}><span>{name}</span><small>{count}</small></button>)}
+              {tagCounts.map(({name,count})=><button key={name.toLowerCase()} type="button" aria-label={'Filter tag '+name} className={search.toLowerCase()===('tag:'+name).toLowerCase()?'active':''} onClick={()=>{setVaultFilter(null);setSpecialSpace(null);setScope('all');setCollection(null);setModel(null);setSearch(search.toLowerCase()===('tag:'+name).toLowerCase()?'':'tag:'+name);}}><span>{name}</span><small>{count}</small></button>)}
             </div>
           </>}
           <div className="ark-sidebar-section-label">IMAGE ENGINES</div>
           <div className="ark-sidebar-nav ark-sidebar-models">
             {models.map((name) => (
-              <button type="button" key={name} className={model === name ? 'active' : ''} onClick={() => { setSpecialSpace(null); setScope('all'); setCollection(null); setModel(name); }}>
+              <button type="button" key={name} className={model === name ? 'active' : ''} onClick={() => { setVaultFilter(null);setSpecialSpace(null); setScope('all'); setCollection(null); setModel(name); }}>
                 <Layers3 size={14}/><span>{name}</span>
               </button>
             ))}
@@ -467,7 +477,7 @@ export function FullLibrary({
               <div className="ark-library-empty">
                 <Images size={32}/><h3>Nothing in this view</h3>
                 <p>Try a different search, collection, or image engine.</p>
-                <button type="button" onClick={() => { setScope('all'); setCollection(null); setModel(null); setSearch(''); }}>Clear all filters</button>
+                <button type="button" onClick={() => { setVaultFilter(null);setScope('all'); setCollection(null); setModel(null); setSearch(''); }}>Clear all filters</button>
               </div>
             )}
           </div>
@@ -494,6 +504,12 @@ export function FullLibrary({
                   <button type="button" onClick={() => compareAsset(selected.id)} title="Compare with active canvas image"><GitCompareArrows size={16}/></button>
                   <button type="button" onClick={() => sendReference(selected.id)} title="Send to reference"><ImagePlus size={16}/></button>
                 </div>
+                <div className="ark-inspector-section-heading">REFERENCE VAULT</div>
+                <select aria-label="Reference vault category" style={{width:'100%',minHeight:34,color:'inherit',background:'var(--panel, #202024)',border:'1px solid var(--border, #414147)',borderRadius:6,padding:6}} disabled={savingVault||Boolean(specialSpace)} value={selected.vaultCategory??''} onChange={async event=>{const value=event.target.value||null;setSavingVault(true);try{await onSaveVaultCategory(selected.id,value);}catch{/* app reports error */}finally{setSavingVault(false);}}}>
+                  <option value="">Unassigned</option>
+                  {selected.vaultCategory&&!vaultCategories.some(c=>c.id===selected.vaultCategory)&&<option value={selected.vaultCategory}>{selected.vaultCategory}</option>}
+                  {vaultCategories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
+                </select>
                 <div className="ark-inspector-section-heading">TECHNICAL DETAILS</div>
                 <dl className="ark-inspector-facts">
                   <div><dt>Model</dt><dd>{selected.model}</dd></div>
