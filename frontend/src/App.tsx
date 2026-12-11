@@ -1,3 +1,4 @@
+import {normalizeTags,useAssetTags} from './lib/asset-tags';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -50,7 +51,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     try {
       const saved = localStorage.getItem('ark-surface-theme');
       if (saved === 'nocturne' && localStorage.getItem('ark-slate-theme-migrated') === 'true') return 'nocturne';
-      return saved === 'mineral' || saved === 'ember' || saved === 'graphite' || saved === 'slate' ? saved : 'slate';
+      return saved === 'mineral' || saved === 'ember' || saved === 'graphite' || saved === 'slate' || saved === 'graphite-black' ? saved : 'slate';
     } catch { return 'slate'; }
   });
   const [prompt, setPrompt] = useState(backend ? '' : defaultPrompt);
@@ -130,6 +131,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         backend.listAssets({ space: 'scratchpad', limit: 2000 }),
         backend.listAssets({ space: 'trash', limit: 2000 }),
       ]);
+      useAssetTags.getState().syncTags([...mainList.items,...scratchList.items,...trashList.items].map(item=>({id:item.id,tags:item.vault_tags??[]})));
       const mapped = mainList.items.map((item) => backendAssetToStudio(item, backend));
       setAssets(mapped);
       setScratchpadAssets(scratchList.items.map((item) => backendAssetToStudio(item, backend)));
@@ -444,6 +446,14 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     toast('Added to reference', asset.title);
   }
 
+  async function saveAssetTags(id:string,values:string[]){
+    const clean=normalizeTags(values);
+    if(backend){
+      try{const response=await backend.patchAsset(id,{vault_tags:clean});useAssetTags.getState().setTags(id,response.asset.vault_tags??clean);}
+      catch(error){toast('Tag update failed',String(error));throw error;}
+    }else useAssetTags.getState().setTags(id,clean);
+  }
+
   function importGallery(file: File) {
     if (backend) {
       const reader = new FileReader();
@@ -629,14 +639,14 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             {layoutEditing && <button type="button" className="ark-topbar-library-button" aria-label="Reset workspace layout" title="Reset the current workspace layout" onClick={() => setLayoutReset((value) => value + 1)}><RotateCcw size={15}/></button>}
           </div>
           <div className="topbar-spacer" />
-          <div className="theme-selector"><Palette size={15} /><select aria-label="Color theme" value={theme} onChange={(event) => setTheme(event.target.value as StudioTheme)}><option value="slate">Slate</option><option value="nocturne">Forest (legacy)</option><option value="mineral">Mineral</option><option value="ember">Ember</option><option value="graphite">Graphite</option></select><ChevronDown size={12} /></div>
+          <div className="theme-selector"><Palette size={15} /><select aria-label="Color theme" value={theme} onChange={(event) => setTheme(event.target.value as StudioTheme)}><option value="slate">Slate</option><option value="nocturne">Forest (legacy)</option><option value="mineral">Mineral</option><option value="ember">Ember</option><option value="graphite">Graphite</option><option value="graphite-black">Graphite Black</option></select><ChevronDown size={12} /></div>
           {backend && !isBrowserBridge && /stopped|not responding|error|failed/i.test(sorterLabel) && <button type="button" className="topbar-icon studio-status-alert" title={sorterLabel} aria-label={sorterLabel} onClick={() => setAppSettingsOpen(true)}><CircleHelp size={17}/></button>}
           <button type="button" className="topbar-icon" title="Studio settings & privacy filter" aria-label="Studio settings" onClick={() => setAppSettingsOpen(true)}><Settings size={17} /></button>
           <button type="button" className="topbar-icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
         </header>
 
         <ArkWorkspaceGrid controlsOpen={controlsOpen} libraryOpen={miniLibraryOpen} initialSide={miniLibrarySide} editing={layoutEditing} resetToken={layoutReset}
-          canvas={<Workspace
+          canvas={<Workspace onSaveTags={saveAssetTags}
             assets={assets} activeAsset={activeAsset} compareAsset={compareAsset} referenceAsset={referenceAsset}
             generating={generating} generationModel={generationModel}
             tab={tab} tool={tool} zoom={zoom} onTabChange={setTab} onToolChange={setTool}
@@ -695,7 +705,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onResolutionChange={setResolution} onSeedChange={setSeed}
             onCreativityChange={setCreativity} onGenerate={() => { void generate(); }} onToast={toast}
           />}
-          library={<Gallery
+          library={<Gallery onSaveTags={saveAssetTags}
             assets={assets} activeId={activeId}
             selectedIds={selectedIds}
             multiSelectMode={multiSelectMode}
@@ -725,7 +735,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         }] : []),
       ]}/>}
       {fullLibraryOpen && (
-        <FullLibrary
+        <FullLibrary onSaveTags={saveAssetTags}
           assets={assets}
           scratchpadAssets={scratchpadAssets}
           trashAssets={trashAssets}

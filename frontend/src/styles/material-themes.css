@@ -264,3 +264,33 @@
 .ark-app[data-theme="slate"] .image-stage::after { background:none; }
 .ark-app[data-theme="slate"] .stage-ambient { filter:blur(38px) brightness(.32) saturate(.25); }
 .ark-app[data-theme="slate"] .brand-mark { background:linear-gradient(140deg,#454e5c,#222830);color:var(--accent);border-color:var(--theme-edge); }
+
+/* Graphite Black: true black viewing surround, restrained graphite highlights.
+   Keep the studio's crafted hierarchy and material edges. */
+:root[data-ark-theme="graphite-black"],.ark-app[data-theme="graphite-black"] {
+  --theme-base:#080809;
+  --theme-panel:linear-gradient(145deg,#1b1b1e,#101012 68%,#0d0d0f);
+  --theme-gallery:linear-gradient(155deg,#18181b,#0d0d0f);
+  --theme-dialog:linear-gradient(145deg,#232326,#151517 62%,#101012);
+  --theme-field:#09090b;--theme-raised:#242427;--theme-menu:#171719fc;
+  --theme-library:linear-gradient(135deg,#131315,#080809 72%);
+  --theme-sidebar:linear-gradient(180deg,#18181a,#0f0f11);
+  --theme-inspector:linear-gradient(180deg,#1e1e21,#111113);
+  --theme-topbar:linear-gradient(90deg,#151517,#0a0a0b);
+  --theme-glass:linear-gradient(150deg,#ffffff19,#c8c8cc0d 24%,#202023e8 64%,#08080af5);
+  --theme-edge:#ffffff29;--theme-ink:#111113;
+  --theme-button:linear-gradient(115deg,#a8a9ae,#e4e4e8 50%,#b7b8bc);
+  --theme-heading:'Cormorant Garamond',serif;--theme-heading-weight:600;
+  --theme-radius:14px;--theme-panel-blur:12px;
+  --theme-shadow:0 16px 48px #0009,inset 0 1px 0 #ffffff0d;
+  --accent:#d6d7dc;--accent-rgb:214,215,220;--accent-dim:#a5a6ad;
+  --text:#f2f2f4;--text-soft:#c8c8cd;--muted:#929298;--line:#ffffff19;
+}
+.ark-app[data-theme="graphite-black"] .background-vignette {background:radial-gradient(ellipse at 40% 0%,#19191c 0%,transparent 65%),#080809;}
+.ark-app[data-theme="graphite-black"] .background-grain {opacity:.018;}
+.ark-app[data-theme="graphite-black"] .image-stage {background:#050506;}
+.ark-app[data-theme="graphite-black"] .image-stage::after {background:none;}
+.ark-app[data-theme="graphite-black"] .stage-ambient {filter:blur(40px) brightness(.15) saturate(0);opacity:.35;}
+.ark-app[data-theme="graphite-black"] .brand-mark {background:linear-gradient(145deg,#29292c,#111113);color:var(--accent);border-color:var(--theme-edge);}
+.ark-app[data-theme="graphite-black"] .ark-global-dock {--dock-panel:rgba(15,15,17,.94)!important;--dock-tile:linear-gradient(180deg,#29292d,#161619)!important;--dock-label:#19191c!important;}
+.theme-selector select {width:118px;max-width:135px;}

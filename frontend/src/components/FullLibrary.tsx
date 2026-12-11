@@ -34,6 +34,7 @@ interface FullLibraryProps {
   onToggleKeeper: (id: string) => void;
   onDelete: (id: string) => void;
   onImport: (file: File) => void;
+  onSaveTags: (id:string,tags:string[])=>Promise<void>;
   onToast: (message: string, detail?: string) => void;
 }
 
@@ -51,7 +52,7 @@ export function FullLibrary({
   assets, scratchpadAssets, trashAssets, activeId, initialInspectId,
   selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect, onSpaceChange, onEmptyTrash, onClose,
   onSelect, onCompare, onAddReference, onToggleKeeper,
-  onDelete, onImport, onToast,
+  onDelete, onImport, onToast, onSaveTags,
 }: FullLibraryProps) {
   const [scope, setScope] = useState<LibraryScope>('all');
   const [specialSpace, setSpecialSpace] = useState<'scratchpad' | 'trash' | null>(null);
@@ -521,7 +522,7 @@ export function FullLibrary({
           onSelect={onStartMultiSelect}
           onOpen={openWorkspace} onInspect={inspect}
           onCompare={compareAsset} onAddReference={sendReference}
-          onToggleKeeper={toggleKeeper} onDelete={deletePreview} onToast={onToast}
+          onToggleKeeper={toggleKeeper} onDelete={deletePreview} onToast={onToast} onSaveTags={onSaveTags}
         />
       )}
     </div>

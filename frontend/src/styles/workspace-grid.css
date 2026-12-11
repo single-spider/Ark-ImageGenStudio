@@ -227,3 +227,5 @@
   .ark-workspace-grid .controls-panel .prompt-composer textarea { height:66px;min-height:60px; }
   .ark-workspace-grid .controls-panel .ark-prompt-commands { margin-bottom:2px; }
 }
+
+.ark-app[data-theme="graphite-black"] .ark-canvas-overlay-tools .ark-canvas-toolbar {background:linear-gradient(160deg,#242427f7,#0c0c0ef7);border-color:#ffffff28;}

@@ -79,6 +79,10 @@ async function scenario(size) {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-canvas-ready="true"]').waitFor({ state: 'visible' });
     await capture(page, prefix + '-library-open');
+    await page.getByRole('combobox',{name:'Color theme'}).selectOption('graphite-black');
+    if(await page.locator('.ark-app').getAttribute('data-theme')!=='graphite-black')throw Error('Graphite Black not applied');
+    await capture(page,prefix+'-graphite-black');
+    await page.getByRole('combobox',{name:'Color theme'}).selectOption('slate');
     const keyControls = await page.evaluate(()=>{
       const scroll=document.querySelector('.ark-controls-scroll')?.getBoundingClientRect();
       const ratio=document.querySelector('.ratio-field--quick')?.getBoundingClientRect();

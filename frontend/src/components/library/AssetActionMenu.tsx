@@ -16,6 +16,7 @@ interface AssetActionMenuProps {
   position: AssetMenuTarget;
   onDismiss: () => void;
   onSelect?: (id: string) => void;
+  onSaveTags?: (id:string,tags:string[])=>Promise<void>;
   canvasActions?: {copy:()=>void;save:()=>void;extra:()=>void;paste:()=>void};
   onOpen: (id: string) => void;
   onInspect: (id: string) => void;
@@ -28,12 +29,13 @@ interface AssetActionMenuProps {
 
 export function AssetActionMenu({
   asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare, canvasActions,
-  onAddReference, onToggleKeeper, onDelete, onToast,
+  onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags,
 }: AssetActionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const tags=useAssetTags(s=>s.byAsset[asset.id]);
   const setTags=useAssetTags(s=>s.setTags);
   const [editingTags,setEditingTags]=useState(false);
+  const [savingTags,setSavingTags]=useState(false);
   const [tagText,setTagText]=useState((tags??[]).join(', '));
   const originalFocus = useRef<HTMLElement | null>(null);
 
@@ -71,6 +73,15 @@ export function AssetActionMenu({
     }
   }
 
+  async function saveTags(){
+    if(savingTags)return;
+    setSavingTags(true);
+    try { if(onSaveTags)await onSaveTags(asset.id,tagText.split(','));else setTags(asset.id,tagText.split(','));
+      onToast('Tags saved');onDismiss();
+    } catch { /* caller reports the failure; keep the draft available */ }
+    finally {setSavingTags(false);}
+  }
+
   async function copyPrompt() {
     try {
       await navigator.clipboard.writeText(asset.prompt);
@@ -103,7 +114,7 @@ export function AssetActionMenu({
         <div className="ark-asset-menu-sep"/>
       </>}
       <button type="button" role="menuitem" aria-expanded={editingTags} onClick={()=>setEditingTags(v=>!v)}><Bookmark size={15}/> Edit asset tags{tags?.length?' ('+tags.length+')':''}</button>
-      {editingTags&&<div className="ark-asset-tag-editor"><label>Comma-separated tags<input aria-label="Asset tags" autoFocus value={tagText} onChange={e=>setTagText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setTags(asset.id,tagText.split(','));onToast('Tags saved');onDismiss();}}}/></label><button type="button" onClick={()=>{setTags(asset.id,tagText.split(','));onToast('Tags saved');onDismiss();}}>Save tags</button><small>Search using tag: followed by a tag name.</small></div>}
+      {editingTags&&<div className="ark-asset-tag-editor"><label>Comma-separated tags<input aria-label="Asset tags" autoFocus value={tagText} onChange={e=>setTagText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void saveTags();}}}/></label><button type="button" disabled={savingTags} onClick={()=>void saveTags()}>{savingTags?'Saving…':'Save tags'}</button><small>Search using tag: followed by a tag name.</small></div>}
       {onSelect && (
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}

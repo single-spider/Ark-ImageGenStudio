@@ -104,7 +104,7 @@ export function createDesktopBackend(connection: LocalBackendConnection, bridge 
     syncAssets: () => request<{ total: number; removed: number }>('POST', '/api/assets/sync'),
     getChain: (assetId: string, signal?: AbortSignal) =>
       request<BackendAssetChain>('GET', `/api/assets/${encodeURIComponent(assetId)}/chain`, undefined, signal),
-    patchAsset: (assetId: string, patch: { curation_state?: string; vault_category?: string | null; clear_vault?: boolean }) =>
+    patchAsset: (assetId: string, patch: { curation_state?: string; vault_category?: string | null; clear_vault?: boolean; vault_tags?: string[] }) =>
       request<{ asset: BackendAsset }>('PATCH', `/api/assets/${encodeURIComponent(assetId)}`, patch),
     batchPatch: (payload: { ids: string[]; curation_state?: string; vault_category?: string; clear_vault?: boolean }) =>
       request<{ updated: string[] }>('POST', '/api/assets/batch', payload),

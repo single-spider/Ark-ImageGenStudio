@@ -1,4 +1,4 @@
-export type StudioTheme = 'nocturne' | 'mineral' | 'ember' | 'graphite' | 'slate';
+export type StudioTheme = 'nocturne' | 'mineral' | 'ember' | 'graphite' | 'slate' | 'graphite-black';
 export type WorkspaceTab = 'main' | 'reference' | 'extra';
 export type WorkspaceTool = 'pan' | 'inspect' | 'compare' | 'mask' | 'crop' | 'adjust' | 'board';
 export type GalleryFilter = 'all' | 'keepers' | 'recent';
