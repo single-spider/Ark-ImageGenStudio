@@ -1,25 +1,33 @@
 import { useMemo, useState } from 'react';
-import { Copy, FolderSearch, Trash2 } from 'lucide-react';
+import { Copy, Plus, X } from 'lucide-react';
 import { useAssetTags } from '../../lib/asset-tags';
 import { writeClipboardPng } from '../../lib/clipboard-images';
 import { imageElementToPngBlob } from './patch-raster';
 import type { StudioAsset } from '../../types/studio';
 
 interface PatchReferenceSlotProps {
-  referenceAsset: StudioAsset | null;
-  referenceImage: HTMLImageElement | null;
+  referenceAssets: StudioAsset[];
   assets: StudioAsset[];
-  onSelect: (assetId: string) => void;
-  onClear: () => void;
+  onAdd: (assetId: string) => void;
+  onRemove: (assetId: string) => void;
   onToast: (message: string, detail?: string) => void;
 }
 
+async function loadImageForCopy(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not load reference image.'));
+    img.src = src;
+  });
+}
+
 export function PatchReferenceSlot({
-  referenceAsset,
-  referenceImage,
+  referenceAssets,
   assets,
-  onSelect,
-  onClear,
+  onAdd,
+  onRemove,
   onToast,
 }: PatchReferenceSlotProps) {
   const [picking, setPicking] = useState(false);
@@ -28,67 +36,80 @@ export function PatchReferenceSlot({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return assets.slice(0, 24);
-    return assets
-      .filter((a) => {
-        const tags = (byAsset[a.id] ?? []).join(' ');
-        return `${a.title} ${a.vaultCategory ?? ''} ${tags} ${a.id}`.toLowerCase().includes(q);
-      })
-      .slice(0, 24);
+    const list = q
+      ? assets.filter((a) => {
+          const tags = (byAsset[a.id] ?? []).join(' ');
+          return `${a.title} ${a.vaultCategory ?? ''} ${tags} ${a.id}`.toLowerCase().includes(q);
+        })
+      : assets;
+    return list.slice(0, 24);
   }, [assets, byAsset, search]);
 
-  async function copyReference() {
-    if (!referenceImage) {
-      onToast('Reference still loading');
-      return;
-    }
+  async function copyRef(asset: StudioAsset) {
     try {
-      const blob = await imageElementToPngBlob(referenceImage);
+      const img = await loadImageForCopy(asset.src);
+      const blob = await imageElementToPngBlob(img);
       await writeClipboardPng(blob);
-      onToast('Reference copied to clipboard', referenceAsset?.title);
+      onToast('Reference copied', asset.title);
     } catch (err) {
       onToast('Clipboard copy failed', String(err));
     }
   }
 
-  const tags = referenceAsset ? byAsset[referenceAsset.id] ?? [] : [];
-
   return (
-    <div className="ark-patch-slot" aria-label="Reference image slot">
+    <div className="ark-patch-slot" aria-label="Pinned references">
       <div className="ark-patch-slot-head">
-        <strong>Reference / Character</strong>
-        {referenceAsset?.vaultCategory && (
-          <span className="ark-patch-dims">{referenceAsset.vaultCategory}</span>
+        <strong>Pinned References ({referenceAssets.length}/3)</strong>
+        {referenceAssets.length < 3 && (
+          <button
+            type="button"
+            className="ark-patch-mini-btn"
+            onClick={() => setPicking((v) => !v)}
+            aria-expanded={picking}
+          >
+            <Plus size={11} /> Pin ref
+          </button>
         )}
       </div>
 
-      {referenceAsset ? (
-        <div className="ark-patch-ref-card">
-          <img src={referenceAsset.thumb || referenceAsset.src} alt={referenceAsset.title} />
-          <div className="ark-patch-ref-meta">
-            <strong>{referenceAsset.title}</strong>
-            <span>{tags.length ? tags.slice(0, 4).join(', ') : 'No tags'}</span>
-          </div>
+      {referenceAssets.length > 0 ? (
+        <div className="ark-patch-ref-list">
+          {referenceAssets.map((ref) => {
+            const tags = byAsset[ref.id] ?? [];
+            return (
+              <div key={ref.id} className="ark-patch-ref-row">
+                <img src={ref.thumb || ref.src} alt={ref.title} />
+                <div className="ark-patch-ref-meta">
+                  <strong>{ref.title}</strong>
+                  <span>{ref.vaultCategory || (tags.length ? tags.slice(0, 2).join(', ') : 'Reference')}</span>
+                </div>
+                <button
+                  type="button"
+                  className="ark-patch-icon-mini"
+                  title="Copy reference PNG"
+                  aria-label={`Copy ${ref.title}`}
+                  onClick={() => void copyRef(ref)}
+                >
+                  <Copy size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="ark-patch-icon-mini danger"
+                  title="Unpin reference"
+                  aria-label={`Remove ${ref.title}`}
+                  onClick={() => onRemove(ref.id)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : (
-        <div className="ark-patch-slot-empty compact">No reference selected</div>
+        <div className="ark-patch-slot-empty compact">
+          Pin up to 3 character / anatomy refs for 1-click copy
+        </div>
       )}
-
-      <div className="ark-patch-slot-actions">
-        <button type="button" onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
-          <FolderSearch size={13} /> {referenceAsset ? 'Change' : 'Choose reference'}
-        </button>
-        {referenceAsset && (
-          <>
-            <button type="button" onClick={() => void copyReference()}>
-              <Copy size={13} /> Copy ref
-            </button>
-            <button type="button" className="danger" onClick={onClear} title="Clear reference" aria-label="Clear reference">
-              <Trash2 size={13} />
-            </button>
-          </>
-        )}
-      </div>
 
       {picking && (
         <div className="ark-patch-picker-tray">
@@ -106,7 +127,7 @@ export function PatchReferenceSlot({
                 type="button"
                 title={asset.title}
                 onClick={() => {
-                  onSelect(asset.id);
+                  onAdd(asset.id);
                   setPicking(false);
                 }}
               >

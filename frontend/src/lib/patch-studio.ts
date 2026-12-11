@@ -1,27 +1,40 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-export type PatchTool = 'brush' | 'eraser' | 'lasso' | 'pan';
+export type PatchTool = 'rect' | 'ellipse' | 'brush' | 'eraser' | 'lasso' | 'pan';
+export type MaskMode = 'blackout' | 'keep';
+export type BlackoutFill = '#000000' | '#808080' | '#ffffff';
 export type PatchFitMode = 'exact' | 'contain' | 'cover' | 'stretch';
-export type MaskTint = 'purple' | 'red' | 'cyan' | 'black';
+
+export interface CropBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface PatchSession {
   id: string;
   sourceAssetId: string;
-  referenceAssetId?: string;
+  referenceAssetIds: string[];
   patchAssetId?: string;
   patchDataUrl?: string;
-  invertMask: boolean;
+  maskMode: MaskMode;
+  previewDim: number;
+  blackoutFill: BlackoutFill;
   feather: number;
   brushSize: number;
   brushHardness: number;
-  maskOpacity: number;
-  maskTint: MaskTint;
+  cropPaddingPct: number;
+  activeCropBox: CropBox | null;
   fitMode: PatchFitMode;
   offsetX: number;
   offsetY: number;
   scale: number;
   opacity: number;
+  patchBrightness: number;
+  patchContrast: number;
+  patchWarmth: number;
   status: 'idle' | 'ready' | 'patched';
 }
 
@@ -30,14 +43,26 @@ interface PatchStudioState {
   session: PatchSession | null;
   openForAsset: (assetId: string) => void;
   close: () => void;
-  setReferenceAsset: (assetId?: string) => void;
+  addReferenceAsset: (assetId: string) => void;
+  removeReferenceAsset: (assetId: string) => void;
   setPatchAsset: (assetId?: string) => void;
   setPatchDataUrl: (dataUrl?: string) => void;
-  setInvertMask: (v: boolean) => void;
+  setMaskMode: (mode: MaskMode) => void;
+  setPreviewDim: (dim: number) => void;
+  setBlackoutFill: (fill: BlackoutFill) => void;
   setFeather: (v: number) => void;
-  setBrush: (patch: Partial<Pick<PatchSession, 'brushSize' | 'brushHardness' | 'maskOpacity' | 'maskTint'>>) => void;
+  setBrush: (patch: Partial<Pick<PatchSession, 'brushSize' | 'brushHardness'>>) => void;
+  setCropPaddingPct: (pct: number) => void;
+  setActiveCropBox: (box: CropBox | null) => void;
   setFitMode: (mode: PatchFitMode) => void;
-  setTransform: (patch: Partial<Pick<PatchSession, 'offsetX' | 'offsetY' | 'scale' | 'opacity'>>) => void;
+  setTransform: (
+    patch: Partial<
+      Pick<
+        PatchSession,
+        'offsetX' | 'offsetY' | 'scale' | 'opacity' | 'patchBrightness' | 'patchContrast' | 'patchWarmth'
+      >
+    >,
+  ) => void;
   setStatus: (status: PatchSession['status']) => void;
   resetPatchPlacement: () => void;
 }
@@ -46,17 +71,23 @@ function createSession(sourceAssetId: string): PatchSession {
   return {
     id: `patch-${Date.now()}`,
     sourceAssetId,
-    invertMask: false,
-    feather: 6,
-    brushSize: 48,
-    brushHardness: 85,
-    maskOpacity: 0.55,
-    maskTint: 'red',
+    referenceAssetIds: [],
+    maskMode: 'blackout',
+    previewDim: 0.8,
+    blackoutFill: '#000000',
+    feather: 10,
+    brushSize: 56,
+    brushHardness: 100,
+    cropPaddingPct: 20,
+    activeCropBox: null,
     fitMode: 'exact',
     offsetX: 0,
     offsetY: 0,
     scale: 1,
     opacity: 1,
+    patchBrightness: 0,
+    patchContrast: 0,
+    patchWarmth: 0,
     status: 'idle',
   };
 }
@@ -71,11 +102,36 @@ export const usePatchStudio = create<PatchStudioState>()(
           if (state.session && state.session.sourceAssetId === assetId) {
             return { open: true };
           }
-          return { open: true, session: createSession(assetId) };
+          // Preserve pinned references across assets for fast multi-image workflows
+          const refs = state.session?.referenceAssetIds ?? [];
+          const next = createSession(assetId);
+          next.referenceAssetIds = refs;
+          return { open: true, session: next };
         }),
       close: () => set({ open: false }),
-      setReferenceAsset: (referenceAssetId) =>
-        set((state) => (state.session ? { session: { ...state.session, referenceAssetId } } : state)),
+      addReferenceAsset: (assetId) =>
+        set((state) => {
+          if (!state.session) return state;
+          const prev = state.session.referenceAssetIds ?? [];
+          if (prev.includes(assetId)) return state;
+          return {
+            session: {
+              ...state.session,
+              referenceAssetIds: [...prev, assetId].slice(-3),
+            },
+          };
+        }),
+      removeReferenceAsset: (assetId) =>
+        set((state) =>
+          state.session
+            ? {
+                session: {
+                  ...state.session,
+                  referenceAssetIds: (state.session.referenceAssetIds ?? []).filter((id) => id !== assetId),
+                },
+              }
+            : state,
+        ),
       setPatchAsset: (patchAssetId) =>
         set((state) =>
           state.session
@@ -102,12 +158,20 @@ export const usePatchStudio = create<PatchStudioState>()(
               }
             : state,
         ),
-      setInvertMask: (invertMask) =>
-        set((state) => (state.session ? { session: { ...state.session, invertMask } } : state)),
+      setMaskMode: (maskMode) =>
+        set((state) => (state.session ? { session: { ...state.session, maskMode } } : state)),
+      setPreviewDim: (previewDim) =>
+        set((state) => (state.session ? { session: { ...state.session, previewDim } } : state)),
+      setBlackoutFill: (blackoutFill) =>
+        set((state) => (state.session ? { session: { ...state.session, blackoutFill } } : state)),
       setFeather: (feather) =>
         set((state) => (state.session ? { session: { ...state.session, feather } } : state)),
       setBrush: (patch) =>
         set((state) => (state.session ? { session: { ...state.session, ...patch } } : state)),
+      setCropPaddingPct: (cropPaddingPct) =>
+        set((state) => (state.session ? { session: { ...state.session, cropPaddingPct } } : state)),
+      setActiveCropBox: (activeCropBox) =>
+        set((state) => (state.session ? { session: { ...state.session, activeCropBox } } : state)),
       setFitMode: (fitMode) =>
         set((state) => (state.session ? { session: { ...state.session, fitMode } } : state)),
       setTransform: (patch) =>
@@ -117,18 +181,30 @@ export const usePatchStudio = create<PatchStudioState>()(
       resetPatchPlacement: () =>
         set((state) =>
           state.session
-            ? { session: { ...state.session, offsetX: 0, offsetY: 0, scale: 1, opacity: 1 } }
+            ? {
+                session: {
+                  ...state.session,
+                  offsetX: 0,
+                  offsetY: 0,
+                  scale: 1,
+                  opacity: 1,
+                  patchBrightness: 0,
+                  patchContrast: 0,
+                  patchWarmth: 0,
+                },
+              }
             : state,
         ),
     }),
     {
-      name: 'ark-patch-studio-v2',
+      name: 'ark-patch-studio-v3',
       partialize: (state) => ({
         open: false,
         session: state.session
           ? {
               ...state.session,
               patchDataUrl: undefined,
+              activeCropBox: null,
             }
           : null,
       }),

@@ -68,6 +68,12 @@
   color: var(--text-soft, rgba(255, 255, 255, 0.72));
 }
 
+.ark-patch-header-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .ark-patch-view-pill {
   display: inline-flex;
   padding: 2px;
@@ -232,6 +238,8 @@
   cursor: none;
 }
 
+.ark-patch-stage.tool-rect,
+.ark-patch-stage.tool-ellipse,
 .ark-patch-stage.tool-lasso {
   cursor: crosshair;
 }
@@ -431,6 +439,90 @@
   display: grid;
   grid-template-columns: 1fr;
   gap: 6px;
+}
+
+.ark-patch-export-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ark-patch-crop-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.1);
+  color: #a7f3d0;
+  font-size: 11px;
+}
+
+.ark-patch-crop-badge span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ark-patch-crop-badge button {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ark-patch-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ark-patch-ref-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.06));
+}
+
+.ark-patch-ref-row img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+
+.ark-patch-icon-mini {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-soft, #cbd5e1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ark-patch-icon-mini:hover {
+  border-color: var(--accent, #8b5cf6);
+  color: #fff;
+}
+
+.ark-patch-icon-mini.danger:hover {
+  border-color: #f87171;
+  color: #fca5a5;
 }
 
 .ark-patch-export-grid button,

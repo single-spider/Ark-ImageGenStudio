@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, RefObject, WheelEvent as ReactWheelEvent } from 'react';
-import type { MaskTint, PatchTool } from '../../lib/patch-studio';
+import type { BlackoutFill, CropBox, MaskMode, PatchTool } from '../../lib/patch-studio';
 import {
   fillLassoPolygon,
-  MASK_TINT_RGB,
   paintBrushSegment,
+  stampFilledEllipse,
+  stampFilledRect,
 } from './patch-raster';
 
 export type PatchViewMode = 'mask' | 'patched' | 'original';
@@ -15,6 +16,15 @@ export interface PatchCanvasHandle {
   zoomBy: (factor: number) => void;
 }
 
+interface DraftShape {
+  kind: 'rect' | 'ellipse';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  erase: boolean;
+}
+
 interface PatchCanvasProps {
   sourceImage: HTMLImageElement | null;
   maskCanvas: HTMLCanvasElement | null;
@@ -22,11 +32,12 @@ interface PatchCanvasProps {
   previewCanvas: HTMLCanvasElement | null;
   viewMode: PatchViewMode;
   tool: PatchTool;
+  maskMode: MaskMode;
+  previewDim: number;
+  blackoutFill: BlackoutFill;
   brushSize: number;
   brushHardness: number;
-  maskOpacity: number;
-  maskTint: MaskTint;
-  invertMask: boolean;
+  activeCropBox: CropBox | null;
   onMaskStrokeStart: () => void;
   onMaskChange: () => void;
   onZoomChange: (pct: number) => void;
@@ -40,11 +51,12 @@ export function PatchCanvas({
   previewCanvas,
   viewMode,
   tool,
+  maskMode,
+  previewDim,
+  blackoutFill,
   brushSize,
   brushHardness,
-  maskOpacity,
-  maskTint,
-  invertMask,
+  activeCropBox,
   onMaskStrokeStart,
   onMaskChange,
   onZoomChange,
@@ -52,23 +64,25 @@ export function PatchCanvas({
 }: PatchCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewCanvasRef = useRef<HTMLCanvasElement>(null);
-  const tintBufferRef = useRef<HTMLCanvasElement | null>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const overlayBufRef = useRef<HTMLCanvasElement | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const [viewport, setViewport] = useState({ width: 800, height: 600 });
   const [cam, setCam] = useState({ x: 0, y: 0, scale: 1 });
   const [spacePan, setSpacePan] = useState(false);
-  const [cursor, setCursor] = useState<{ x: number; y: number; visible: boolean }>({
-    x: 0,
-    y: 0,
-    visible: false,
-  });
+
+  const camRef = useRef(cam);
+  camRef.current = cam;
 
   const drawingRef = useRef(false);
   const panningRef = useRef(false);
   const lastImgPtRef = useRef<{ x: number; y: number } | null>(null);
+  const shapeOriginRef = useRef<{ x: number; y: number; erase: boolean } | null>(null);
+  const draftShapeRef = useRef<DraftShape | null>(null);
   const panStartRef = useRef<{ x: number; y: number; camX: number; camY: number } | null>(null);
   const lassoPtsRef = useRef<Array<{ x: number; y: number }>>([]);
-  const [lassoTick, setLassoTick] = useState(0);
+  const lassoEraseRef = useRef(false);
 
   const imgW = sourceImage?.naturalWidth || sourceImage?.width || 0;
   const imgH = sourceImage?.naturalHeight || sourceImage?.height || 0;
@@ -112,7 +126,6 @@ export function PatchCanvas({
     [fitToView, imgH, imgW, onZoomChange, viewport.height, viewport.width],
   );
 
-  // Observe container resize
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -128,12 +141,10 @@ export function PatchCanvas({
     return () => ro.disconnect();
   }, []);
 
-  // Auto-fit when source image loads
   useEffect(() => {
     if (imgW > 0 && imgH > 0) fitToView();
   }, [imgW, imgH, fitToView]);
 
-  // Spacebar temporary pan
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
@@ -152,7 +163,6 @@ export function PatchCanvas({
     };
   }, []);
 
-  // Render viewport canvas
   const redraw = useCallback(() => {
     const canvas = viewCanvasRef.current;
     if (!canvas) return;
@@ -166,16 +176,16 @@ export function PatchCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const currentCam = camRef.current;
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, viewport.width, viewport.height);
 
     if (sourceImage && imgW > 0 && imgH > 0) {
       ctx.save();
-      ctx.translate(cam.x, cam.y);
-      ctx.scale(cam.scale, cam.scale);
+      ctx.translate(currentCam.x, currentCam.y);
+      ctx.scale(currentCam.scale, currentCam.scale);
 
-      // Subtle frame shadow / border around image
       ctx.fillStyle = '#090b0f';
       ctx.fillRect(0, 0, imgW, imgH);
 
@@ -185,28 +195,55 @@ export function PatchCanvas({
         ctx.drawImage(sourceImage, 0, 0, imgW, imgH);
       }
 
-      // Draw translucent ComfyUI-style mask tint overlay in 'mask' view
+      // 80% dark blackout preview over the EXCLUDED region ("what the model sees")
       if (viewMode === 'mask' && maskCanvas) {
-        if (!tintBufferRef.current) {
-          tintBufferRef.current = document.createElement('canvas');
+        if (!overlayBufRef.current) {
+          overlayBufRef.current = document.createElement('canvas');
         }
-        const buf = tintBufferRef.current;
+        const buf = overlayBufRef.current;
         if (buf.width !== imgW || buf.height !== imgH) {
           buf.width = imgW;
           buf.height = imgH;
         }
         const bctx = buf.getContext('2d');
         if (bctx) {
-          const [r, g, b] = MASK_TINT_RGB[maskTint];
           bctx.clearRect(0, 0, imgW, imgH);
-          bctx.fillStyle = `rgb(${r},${g},${b})`;
+
+          // Combine committed mask + active live filled shape draft so shapes visibly auto-merge while dragging!
+          bctx.fillStyle = blackoutFill;
           bctx.fillRect(0, 0, imgW, imgH);
-          bctx.globalCompositeOperation = invertMask ? 'destination-out' : 'destination-in';
-          bctx.drawImage(maskCanvas, 0, 0, imgW, imgH);
+
+          // Build combined painted mask in a fast pass:
+          // - In 'blackout' mode: we want blackoutFill ONLY where painted -> destination-in
+          // - In 'keep' mode: we want blackoutFill EVERYWHERE EXCEPT painted -> destination-out
+          const draft = draftShapeRef.current;
+          if (!draft) {
+            bctx.globalCompositeOperation = maskMode === 'blackout' ? 'destination-in' : 'destination-out';
+            bctx.drawImage(maskCanvas, 0, 0, imgW, imgH);
+          } else {
+            // Merge draft shape with maskCanvas temporarily in bctx using source-over/destination-out
+            bctx.clearRect(0, 0, imgW, imgH);
+            bctx.globalCompositeOperation = 'source-over';
+            bctx.drawImage(maskCanvas, 0, 0, imgW, imgH);
+            if (draft.kind === 'rect') {
+              stampFilledRect(bctx, draft.x, draft.y, draft.width, draft.height, draft.erase);
+            } else {
+              stampFilledEllipse(bctx, draft.x, draft.y, draft.width, draft.height, draft.erase);
+            }
+            if (maskMode === 'blackout') {
+              bctx.globalCompositeOperation = 'source-in';
+              bctx.fillStyle = blackoutFill;
+              bctx.fillRect(0, 0, imgW, imgH);
+            } else {
+              bctx.globalCompositeOperation = 'source-out';
+              bctx.fillStyle = blackoutFill;
+              bctx.fillRect(0, 0, imgW, imgH);
+            }
+          }
           bctx.globalCompositeOperation = 'source-over';
 
           ctx.save();
-          ctx.globalAlpha = maskOpacity;
+          ctx.globalAlpha = previewDim;
           ctx.drawImage(buf, 0, 0, imgW, imgH);
           ctx.restore();
         }
@@ -215,10 +252,13 @@ export function PatchCanvas({
       // Active lasso preview path
       if (lassoPtsRef.current.length > 1) {
         ctx.save();
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 1.75 / cam.scale;
-        ctx.setLineDash([6 / cam.scale, 4 / cam.scale]);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.strokeStyle = lassoEraseRef.current ? '#fca5a5' : '#f8fafc';
+        ctx.lineWidth = 1.75 / currentCam.scale;
+        ctx.setLineDash([6 / currentCam.scale, 4 / currentCam.scale]);
+        ctx.fillStyle =
+          maskMode === 'blackout'
+            ? 'rgba(0, 0, 0, 0.55)'
+            : 'rgba(255, 255, 255, 0.22)';
         ctx.beginPath();
         ctx.moveTo(lassoPtsRef.current[0].x, lassoPtsRef.current[0].y);
         for (let i = 1; i < lassoPtsRef.current.length; i++) {
@@ -230,43 +270,84 @@ export function PatchCanvas({
         ctx.restore();
       }
 
-      // Crisp 1px image border
+      // Active crop box indicator (for tight-crop round-trips)
+      if (activeCropBox) {
+        ctx.save();
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2 / currentCam.scale;
+        ctx.setLineDash([8 / currentCam.scale, 5 / currentCam.scale]);
+        ctx.strokeRect(activeCropBox.x, activeCropBox.y, activeCropBox.width, activeCropBox.height);
+        ctx.restore();
+      }
+
       ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1 / cam.scale;
+      ctx.lineWidth = 1 / currentCam.scale;
       ctx.strokeRect(0, 0, imgW, imgH);
 
       ctx.restore();
     }
 
     ctx.restore();
-  }, [cam.scale, cam.x, cam.y, imgH, imgW, invertMask, maskCanvas, maskOpacity, maskTint, previewCanvas, sourceImage, viewMode, viewport.height, viewport.width]);
+  }, [activeCropBox, blackoutFill, imgH, imgW, maskCanvas, maskMode, previewCanvas, previewDim, sourceImage, viewMode, viewport.height, viewport.width]);
+
+  const scheduleRedraw = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      redraw();
+    });
+  }, [redraw]);
 
   useEffect(() => {
     redraw();
-  }, [redraw, maskVersion, lassoTick]);
+  }, [redraw, cam, maskVersion]);
+
+  useEffect(() => () => {
+    if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  // Direct DOM cursor updates — zero React re-renders on mousemove!
+  const updateCursorDom = useCallback(
+    (clientX: number, clientY: number, visible: boolean) => {
+      const el = cursorRef.current;
+      if (!el) return;
+      const show = visible && !spacePan && (tool === 'brush' || tool === 'eraser') && viewMode === 'mask';
+      if (!show) {
+        el.style.opacity = '0';
+        return;
+      }
+      const rect = hostRef.current?.getBoundingClientRect();
+      const lx = clientX - (rect?.left ?? 0);
+      const ly = clientY - (rect?.top ?? 0);
+      const diameter = Math.max(6, brushSize * camRef.current.scale);
+      el.style.opacity = '1';
+      el.style.width = `${diameter}px`;
+      el.style.height = `${diameter}px`;
+      el.style.transform = `translate3d(${lx - diameter / 2}px, ${ly - diameter / 2}px, 0)`;
+    },
+    [brushSize, spacePan, tool, viewMode],
+  );
 
   function clientToImage(clientX: number, clientY: number): { x: number; y: number } {
     const rect = hostRef.current?.getBoundingClientRect();
     const lx = clientX - (rect?.left ?? 0);
     const ly = clientY - (rect?.top ?? 0);
+    const c = camRef.current;
     return {
-      x: (lx - cam.x) / cam.scale,
-      y: (ly - cam.y) / cam.scale,
+      x: (lx - c.x) / c.scale,
+      y: (ly - c.y) / c.scale,
     };
   }
 
   function handlePointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (!sourceImage || !maskCanvas) return;
-    const rect = hostRef.current?.getBoundingClientRect();
-    const lx = e.clientX - (rect?.left ?? 0);
-    const ly = e.clientY - (rect?.top ?? 0);
-    setCursor({ x: lx, y: ly, visible: true });
+    updateCursorDom(e.clientX, e.clientY, true);
 
     const isPan = tool === 'pan' || spacePan || e.button === 1;
     if (isPan) {
       e.currentTarget.setPointerCapture(e.pointerId);
       panningRef.current = true;
-      panStartRef.current = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
+      panStartRef.current = { x: e.clientX, y: e.clientY, camX: camRef.current.x, camY: camRef.current.y };
       return;
     }
 
@@ -274,10 +355,19 @@ export function PatchCanvas({
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = clientToImage(e.clientX, e.clientY);
 
+    if (tool === 'rect' || tool === 'ellipse') {
+      drawingRef.current = true;
+      shapeOriginRef.current = { x: pt.x, y: pt.y, erase: e.altKey };
+      draftShapeRef.current = { kind: tool, x: pt.x, y: pt.y, width: 0, height: 0, erase: e.altKey };
+      scheduleRedraw();
+      return;
+    }
+
     if (tool === 'lasso') {
       drawingRef.current = true;
+      lassoEraseRef.current = e.altKey;
       lassoPtsRef.current = [pt];
-      setLassoTick((t) => t + 1);
+      scheduleRedraw();
       return;
     }
 
@@ -296,16 +386,12 @@ export function PatchCanvas({
         brushHardness,
         tool === 'eraser' || e.altKey,
       );
-      onMaskChange();
-      redraw();
+      scheduleRedraw();
     }
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
-    const rect = hostRef.current?.getBoundingClientRect();
-    const lx = e.clientX - (rect?.left ?? 0);
-    const ly = e.clientY - (rect?.top ?? 0);
-    setCursor({ x: lx, y: ly, visible: true });
+    updateCursorDom(e.clientX, e.clientY, true);
 
     if (panningRef.current && panStartRef.current) {
       const dx = e.clientX - panStartRef.current.x;
@@ -321,11 +407,25 @@ export function PatchCanvas({
     if (!drawingRef.current || !maskCanvas) return;
     const pt = clientToImage(e.clientX, e.clientY);
 
+    if ((tool === 'rect' || tool === 'ellipse') && shapeOriginRef.current) {
+      const o = shapeOriginRef.current;
+      draftShapeRef.current = {
+        kind: tool,
+        x: o.x,
+        y: o.y,
+        width: pt.x - o.x,
+        height: pt.y - o.y,
+        erase: o.erase,
+      };
+      scheduleRedraw();
+      return;
+    }
+
     if (tool === 'lasso') {
       const prev = lassoPtsRef.current[lassoPtsRef.current.length - 1];
-      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 3 / cam.scale) {
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 3 / camRef.current.scale) {
         lassoPtsRef.current.push(pt);
-        setLassoTick((t) => t + 1);
+        scheduleRedraw();
       }
       return;
     }
@@ -344,8 +444,7 @@ export function PatchCanvas({
         tool === 'eraser' || e.altKey,
       );
       lastImgPtRef.current = pt;
-      onMaskChange();
-      redraw();
+      scheduleRedraw();
     }
   }
 
@@ -359,19 +458,39 @@ export function PatchCanvas({
     drawingRef.current = false;
     lastImgPtRef.current = null;
 
+    if ((tool === 'rect' || tool === 'ellipse') && draftShapeRef.current && maskCanvas) {
+      const d = draftShapeRef.current;
+      draftShapeRef.current = null;
+      shapeOriginRef.current = null;
+      if (Math.abs(d.width) >= 4 && Math.abs(d.height) >= 4) {
+        onMaskStrokeStart();
+        const mctx = maskCanvas.getContext('2d');
+        if (mctx) {
+          if (d.kind === 'rect') stampFilledRect(mctx, d.x, d.y, d.width, d.height, d.erase);
+          else stampFilledEllipse(mctx, d.x, d.y, d.width, d.height, d.erase);
+        }
+        onMaskChange();
+      }
+      scheduleRedraw();
+      return;
+    }
+
     if (tool === 'lasso' && maskCanvas && lassoPtsRef.current.length >= 3) {
       onMaskStrokeStart();
       const mctx = maskCanvas.getContext('2d');
       if (mctx) {
-        fillLassoPolygon(mctx, lassoPtsRef.current, e.altKey);
-        onMaskChange();
+        fillLassoPolygon(mctx, lassoPtsRef.current, lassoEraseRef.current || e.altKey);
       }
       lassoPtsRef.current = [];
-      setLassoTick((t) => t + 1);
-      redraw();
-    } else {
-      lassoPtsRef.current = [];
+      onMaskChange();
+      scheduleRedraw();
+      return;
     }
+
+    lassoPtsRef.current = [];
+    // Brush/eraser finished: notify React ONCE per stroke instead of per mousemove!
+    onMaskChange();
+    scheduleRedraw();
   }
 
   function handleWheel(e: ReactWheelEvent<HTMLCanvasElement>) {
@@ -389,19 +508,14 @@ export function PatchCanvas({
     });
   }
 
-  const showBrushRing =
-    cursor.visible &&
-    !spacePan &&
-    (tool === 'brush' || tool === 'eraser') &&
-    viewMode === 'mask';
-  const cursorDiameter = Math.max(6, brushSize * cam.scale);
-
   return (
     <div
       ref={hostRef}
       className={`ark-patch-stage ${spacePan || tool === 'pan' ? 'is-pan' : `tool-${tool}`}`}
       aria-label="Patch Studio selection canvas"
-      onPointerLeave={() => setCursor((c) => ({ ...c, visible: false }))}
+      onPointerLeave={() => {
+        if (cursorRef.current) cursorRef.current.style.opacity = '0';
+      }}
     >
       <canvas
         ref={viewCanvasRef}
@@ -414,16 +528,11 @@ export function PatchCanvas({
         onWheel={handleWheel}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {showBrushRing && (
-        <div
-          className={`ark-patch-brush-cursor ${tool === 'eraser' ? 'is-eraser' : ''}`}
-          style={{
-            width: cursorDiameter,
-            height: cursorDiameter,
-            transform: `translate(${cursor.x - cursorDiameter / 2}px, ${cursor.y - cursorDiameter / 2}px)`,
-          }}
-        />
-      )}
+      <div
+        ref={cursorRef}
+        className={`ark-patch-brush-cursor ${tool === 'eraser' ? 'is-eraser' : ''}`}
+        style={{ opacity: 0 }}
+      />
     </div>
   );
 }
