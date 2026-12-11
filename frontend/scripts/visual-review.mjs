@@ -78,6 +78,8 @@ async function scenario(size) {
   try {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-canvas-ready="true"]').waitFor({ state: 'visible' });
+    const assertDockClear=async()=>{await page.waitForFunction(()=>{const d=document.querySelector('.ark-global-dock')?.getBoundingClientRect(),g=document.querySelector('.generate-button')?.getBoundingClientRect();return !!d&&!!g&&(d.right<=g.left||d.left>=g.right||d.bottom<=g.top||d.top>=g.bottom);},null,{timeout:3000});};
+    await assertDockClear();
     await capture(page, prefix + '-library-open');
     await page.getByRole('combobox',{name:'Color theme'}).selectOption('graphite-black');
     if(await page.locator('.ark-app').getAttribute('data-theme')!=='graphite-black')throw Error('Graphite Black not applied');
@@ -150,6 +152,7 @@ async function scenario(size) {
       await prompt.fill(originalPrompt);
     }
     await page.locator('header button[aria-label="Collapse Mini Library"]').click();
+    await assertDockClear();
     await capture(page, prefix + '-library-closed');
     if (width === 1440) {
       await page.getByRole('button', { name: 'Edit workspace layout' }).click();
@@ -265,6 +268,7 @@ async function scenario(size) {
       await capture(page,prefix+'-canvas-library');
       await page.getByRole('button',{name:'Show Studio Controls',exact:true}).click();
       if(!(await page.locator('[data-panel="controls"]').isVisible())) throw new Error('Dock did not restore Studio Controls');
+      await assertDockClear();
       await capture(page,prefix+'-dock-restored');
     }
   } catch (error) {

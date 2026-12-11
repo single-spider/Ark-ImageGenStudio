@@ -86,6 +86,7 @@ export function FullLibrary({
   const dismissMenu = useCallback(() => setMenu(null), []);
 
   const catalog = specialSpace === 'scratchpad' ? scratchpadAssets : specialSpace === 'trash' ? trashAssets : assets;
+  const tagCounts=useMemo(()=>{const counts=new Map<string,{name:string;count:number}>();for(const asset of assets)for(const name of tags[asset.id]??[]){const key=name.toLowerCase();const entry=counts.get(key);if(entry)entry.count++;else counts.set(key,{name,count:1});}return [...counts.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));},[assets,tags]);
   const collections = useMemo(() => [...new Set(assets.map((asset) => asset.collection))].sort(), [assets]);
   const models = useMemo(() => [...new Set(assets.map((asset) => asset.model))].sort(), [assets]);
   const catalogById = useMemo(() => new Map(catalog.map((asset) => [asset.id, asset])), [catalog]);
@@ -310,6 +311,12 @@ export function FullLibrary({
             ))}
           </div>
 
+          {tagCounts.length>0&&<>
+            <div className="ark-sidebar-section-label">ASSET TAGS <span>{tagCounts.length}</span></div>
+            <div className="ark-sidebar-nav ark-sidebar-tags">
+              {tagCounts.map(({name,count})=><button key={name.toLowerCase()} type="button" aria-label={'Filter tag '+name} className={search.toLowerCase()===('tag:'+name).toLowerCase()?'active':''} onClick={()=>{setSpecialSpace(null);setScope('all');setCollection(null);setModel(null);setSearch(search.toLowerCase()===('tag:'+name).toLowerCase()?'':'tag:'+name);}}><span>{name}</span><small>{count}</small></button>)}
+            </div>
+          </>}
           <div className="ark-sidebar-section-label">IMAGE ENGINES</div>
           <div className="ark-sidebar-nav ark-sidebar-models">
             {models.map((name) => (
@@ -495,6 +502,7 @@ export function FullLibrary({
                   <div><dt>Created</dt><dd>{selected.createdAt}</dd></div>
                   <div><dt>Collection</dt><dd>{selected.collection}</dd></div>
                   <div><dt>Keeper</dt><dd>{selected.keeper ? 'Yes' : 'No'}</dd></div>
+                  {(tags[selected.id]??[]).length>0&&<div><dt>Tags</dt><dd>{tags[selected.id].join(', ')}</dd></div>}
                 </dl>
                 <div className="ark-inspector-section-heading">PROMPT <button type="button" title="Copy prompt" aria-label="Copy prompt" onClick={() => { void copyPrompt(selected); }}><Copy size={15}/></button></div>
                 <p className="ark-inspector-prompt">{selected.prompt || 'No prompt recorded for this image.'}</p>

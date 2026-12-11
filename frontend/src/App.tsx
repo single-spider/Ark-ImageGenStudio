@@ -1,3 +1,4 @@
+import {useDockClearance} from './lib/use-dock-clearance';
 import {normalizeTags,useAssetTags} from './lib/asset-tags';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -613,6 +614,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     window.addEventListener('keydown', handleKeys);
     return () => window.removeEventListener('keydown', handleKeys);
   });
+
+  useDockClearance(!fullLibraryOpen && !covered,controlsOpen,miniLibraryOpen);
 
   return (
     <div className="ark-app" data-theme={theme} data-mini-library={miniLibraryOpen ? "open" : "closed"}>
