@@ -37,6 +37,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - run: node --check scripts/visual-review.mjs
+      - name: Check backend Python syntax
+        run: python3 -m compileall -q ../backend
       - name: Install isolated visual test tooling
         run: |
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
