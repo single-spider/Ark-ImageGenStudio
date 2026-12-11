@@ -1,3 +1,5 @@
+import {RetouchStudio} from './components/retouch/RetouchStudio';
+import {useRetouchStudio} from './lib/retouch-studio';
 import {useDockClearance} from './lib/use-dock-clearance';
 import {normalizeTags,useAssetTags} from './lib/asset-tags';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -39,6 +41,9 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   const isBrowserBridge = backend?.mode === 'browser-bridge';
 
   const [assets, setAssets] = useState<StudioAsset[]>(backend ? [] : mockAssets);
+  const retouchId=useRetouchStudio(s=>s.assetId);
+  const closeRetouch=useRetouchStudio(s=>s.close);
+  const retouchAsset=assets.find(a=>a.id===retouchId);
   const [vaultCategories,setVaultCategories]=useState<BackendBootstrap['vault_categories']>([
     ['Characters','Characters'],['Creatures','Creatures'],['Poses','Poses'],['Anatomy','Anatomy & Details'],['Outfits','Outfits & Props'],['Styles','Styles & Lighting']
   ].map(([id,name],sort_order)=>({id,name,sort_order,icon:'folder',color:'#94a3b8'})));
@@ -472,25 +477,22 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     }else useAssetTags.getState().setTags(id,clean);
   }
 
-  function importGallery(file: File, parentId?: string) {
+  async function importGallery(file: File, parentId?: string):Promise<boolean> {
     const parent = parentId ? assets.find(a=>a.id===parentId) : undefined;
     if (backend) {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const res = await backend.importAsset(String(reader.result), file.name, undefined, parent?.id);
-          const mapped = backendAssetToStudio(res.asset, backend);
-          setAssets((current) => [mapped, ...current]);
-          setActiveId(mapped.id);
-          setTab('main');
-          setBranchOriginId(null);
-          toast('Image imported', file.name);
-        } catch (err) {
-          toast('Import failed', String(err));
-        }
-      };
-      reader.readAsDataURL(file);
-      return;
+      try {
+        const data=await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        const res=await backend.importAsset(data,file.name,undefined,parent?.id);
+        const mapped=backendAssetToStudio(res.asset,backend);
+        setAssets(current=>[mapped,...current.filter(a=>a.id!==mapped.id)]);
+        setActiveId(mapped.id);setTab('main');setBranchOriginId(null);
+        toast('Image imported',file.name);
+        return true;
+      }catch(err){toast('Import failed',String(err));return false;}
     }
     const src = URL.createObjectURL(file);
     const id = `demo-import-${crypto.randomUUID()}`;
@@ -505,6 +507,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     setTab('main');
     setBranchOriginId(null);
     toast('Image imported', 'Stored in browser memory for this session.');
+    return true;
   }
 
   async function deleteAsset(id: string) {
@@ -778,6 +781,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
           onToast={toast}
         />
       )}
+
+      {retouchAsset&&!covered&&<RetouchStudio key={retouchAsset.id} asset={retouchAsset} onClose={closeRetouch} onSave={importGallery} onToast={toast}/>}
 
       {multiSelectMode && (
         <MultiSelectBar

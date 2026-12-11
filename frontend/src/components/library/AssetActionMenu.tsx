@@ -1,3 +1,4 @@
+import {useRetouchStudio} from '../../lib/retouch-studio';
 import {useAssetTags} from '../../lib/asset-tags';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
@@ -31,6 +32,7 @@ export function AssetActionMenu({
   asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare, canvasActions,
   onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags,
 }: AssetActionMenuProps) {
+  const openRetouch=useRetouchStudio(s=>s.openForAsset);
   const ref = useRef<HTMLDivElement>(null);
   const tags=useAssetTags(s=>s.byAsset[asset.id]);
   const setTags=useAssetTags(s=>s.setTags);
@@ -102,7 +104,7 @@ export function AssetActionMenu({
       role="menu"
       aria-label={`Actions for ${asset.title}`}
       className="ark-asset-menu"
-      style={{ left: Math.max(8, Math.min(position.x, window.innerWidth - 235)), top: Math.max(8, Math.min(position.y, window.innerHeight - (canvasActions ? 480 : 375))) }}
+      style={{ left: Math.max(8, Math.min(position.x, window.innerWidth - 235)), top: Math.max(8, Math.min(position.y, window.innerHeight - (canvasActions ? 515 : 410))) }}
       onKeyDown={keys}
     >
       <div className="ark-asset-menu-head"><span>{asset.title}</span><button type="button" aria-label="Close actions" onClick={onDismiss}><X size={13}/></button></div>
@@ -118,6 +120,7 @@ export function AssetActionMenu({
       {onSelect && (
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}
+      <button type="button" role="menuitem" onClick={()=>act(()=>openRetouch(asset.id))}><Images size={15}/> Open in Retouch Studio</button>
       <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in workspace</button>
       <button type="button" role="menuitem" onClick={() => act(() => onInspect(asset.id))}><Images size={15}/> Asset details</button>
       <button type="button" role="menuitem" onClick={() => act(() => onCompare(asset.id))}><GitCompareArrows size={15}/> Compare with main</button>

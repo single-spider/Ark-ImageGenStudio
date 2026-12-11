@@ -1,0 +1,17 @@
+.ark-retouch-studio{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(1180px,95vw);height:min(780px,94vh);max-width:none;max-height:none;padding:0;border:1px solid #44454b;border-radius:16px;background:#101114;color:#e4e4e7;box-shadow:0 30px 90px #0009;overflow:hidden;font:inherit}
+.ark-retouch-studio[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.ark-retouch-studio::backdrop{background:#050508cc;backdrop-filter:blur(5px)}
+.ark-retouch-head,.ark-retouch-footer,.ark-retouch-tools{display:flex;align-items:center;gap:8px;padding:12px 16px}
+.ark-retouch-head{border-bottom:1px solid #2d2e34;justify-content:space-between}
+.ark-retouch-head h2{margin:2px 0;font-size:20px;font-weight:600}.ark-retouch-head small{letter-spacing:.13em;font-size:10px;color:#9c9ca7}.ark-retouch-head span,.ark-retouch-footer span,.ark-retouch-tools span{color:#a6a6af;font-size:12px}
+.ark-retouch-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,285px);min-height:0}
+.ark-retouch-workspace{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;min-height:0}.ark-retouch-stage{min-width:0;min-height:0;background:#08090b;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px}
+.ark-retouch-stage canvas{max-width:100%;max-height:100%;object-fit:contain;width:auto;height:auto;touch-action:none;cursor:crosshair;display:block}.ark-retouch-stage canvas[hidden]{display:none}
+.ark-retouch-inspector{padding:14px 16px;overflow:auto;background:#18191d;border-left:1px solid #303139;display:flex;flex-direction:column;gap:9px}
+.ark-retouch-inspector h3{font-size:13px;letter-spacing:.05em;margin:5px 0;color:#c9cad1}
+.ark-retouch-inspector label{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:12px}.ark-retouch-inspector label input[type=range]{grid-column:1/-1;width:100%;accent-color:#d3d4db}.ark-retouch-inspector .ark-retouch-check{display:flex;align-items:center;gap:8px}
+.ark-retouch-studio button{border:1px solid #3a3b42;border-radius:7px;background:#222329;color:inherit;padding:7px 10px;font:inherit;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap}
+.ark-retouch-studio button[aria-pressed=true]{background:#42444d;border-color:#898b95}.ark-retouch-studio button:disabled{opacity:.4;cursor:default}.ark-retouch-studio button:focus-visible{outline:2px solid #b2b7cb;outline-offset:2px}
+.ark-retouch-footer{border-top:1px solid #303139;justify-content:flex-end}.ark-retouch-footer span{margin-right:auto}.ark-retouch-studio .ark-retouch-primary{background:#d6d7dc;color:#111;border-color:#d6d7dc}
+.ark-retouch-tools{flex-wrap:wrap}.ark-retouch-workspace p[role=alert]{padding:0 12px;color:#e5a7a7;font-size:12px}
+@media(max-width:760px){.ark-retouch-body{grid-template-columns:minmax(0,1fr) 200px}.ark-retouch-tools{padding:6px}.ark-retouch-footer span{display:none}}
