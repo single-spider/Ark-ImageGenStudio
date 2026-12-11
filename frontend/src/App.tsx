@@ -12,6 +12,8 @@ import { FullLibrary } from './components/FullLibrary';
 import { MultiSelectBar } from './components/library/MultiSelectBar';
 import { StudioControls } from './components/StudioControls';
 import { Workspace } from './components/Workspace';
+import { PatchStudio } from './components/patch/PatchStudio';
+import { usePatchStudio } from './lib/patch-studio';
 import { ArkWorkspaceGrid } from './components/ArkWorkspaceGrid';
 import { initialReferences, mockAssets } from './data/mock';
 import { recordPrompt } from './lib/prompt-history';
@@ -472,6 +474,34 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     }else useAssetTags.getState().setTags(id,clean);
   }
 
+  const openPatchStudio = usePatchStudio((s) => s.openForAsset);
+
+  async function savePatchVariant(file: File, sourceAssetId: string, referenceAssetId?: string) {
+    const refTags = referenceAssetId ? (useAssetTags.getState().byAsset[referenceAssetId] ?? []) : [];
+    const nextTags = normalizeTags(['patched', ...refTags]);
+
+    if (backend) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Failed to encode patched image.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await backend.importAsset(dataUrl, file.name, undefined, sourceAssetId);
+      const mapped = backendAssetToStudio(res.asset, backend);
+      setAssets((current) => [mapped, ...current]);
+      setActiveId(mapped.id);
+      setTab('main');
+      setBranchOriginId(null);
+      await saveAssetTags(mapped.id, nextTags).catch(() => {});
+      toast('Patched variant saved', mapped.title);
+      return;
+    }
+
+    importGallery(file, sourceAssetId);
+    toast('Patched variant saved', file.name);
+  }
+
   function importGallery(file: File, parentId?: string) {
     const parent = parentId ? assets.find(a=>a.id===parentId) : undefined;
     if (backend) {
@@ -676,6 +706,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onCompareAsset={compareWith} onBranchAsset={branchFrom}
             onSendToReference={addAsReference} onDeleteAsset={deleteAsset}
             onToggleKeeper={toggleKeeper} onToast={toast}
+            onOpenPatchStudio={openPatchStudio}
             onImportEdited={importGallery}
             onAttachEdited={(file) => {
               if (references.length >= (SEEDREAM_MODELS[model]?.max_reference_images ?? 10)) { toast('Reference limit reached'); return; }
@@ -740,6 +771,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onCompare={compareWith}
             onAddReference={addAsReference} onDelete={deleteAsset}
             onImport={importGallery} onToast={toast}
+            onOpenPatchStudio={openPatchStudio}
           />}
         />
 
@@ -775,6 +807,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
           onToggleKeeper={toggleKeeper}
           onDelete={deleteAsset}
           onImport={importGallery}
+          onOpenPatchStudio={openPatchStudio}
           onToast={toast}
         />
       )}
@@ -960,6 +993,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
           </div>
         </div>
       )}
+      <PatchStudio assets={assets} onSaveVariant={savePatchVariant} onToast={toast} />
+
       {backend && covered && (
         <div
           role="dialog"

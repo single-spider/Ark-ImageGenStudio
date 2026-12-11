@@ -97,33 +97,64 @@ try {
   await page.locator('.gallery-panel img').first().waitFor({ state: 'visible', timeout: 10000 });
   await snap(page, '01-main-backend-workspace');
 
-  // Open Full Library + Lineage Stacks
-  await page.getByRole('button', { name: 'Open Full Library', exact: true }).click();
+  // Open Full Library + Reference Vault category assignment
+  await page.locator('header').getByRole('button', { name: 'Open Full Library', exact: true }).click();
   await page.waitForTimeout(400);
   await snap(page, '02-full-library-grid');
-  const stacksBtn = page.locator('button[title="Lineage stacks view"]');
-  if (await stacksBtn.isVisible().catch(() => false)) {
-    await stacksBtn.click();
-    await snap(page, '03-full-library-lineage-stacks');
+  const library = page.getByRole('dialog', { name: 'Full Image Library' });
+  await library.getByRole('button', { name: /All references/ }).click();
+  await snap(page, '03-reference-vault');
+  const reference = library.locator('[data-asset-id="import_20260101_100000_000001"]');
+  await reference.getByRole('button', { name: /View detailed information/ }).click();
+  const category = library.getByLabel('Reference vault category');
+  await category.waitFor();
+  const updated = page.waitForResponse(
+    (r) => r.url().includes('/api/assets/import_20260101_100000_000001') && r.request().method() === 'PATCH',
+  );
+  await category.selectOption('Styles');
+  const categoryResponse = await updated;
+  if (!categoryResponse.ok() || (await categoryResponse.json()).asset.vault_category !== 'Styles') {
+    throw new Error('Vault category assignment failed');
   }
-  await page.keyboard.press('Escape');
+  await snap(page, '04-reference-category-assignment');
+  await library.getByRole('button', { name: 'Close Full Library' }).click();
 
-  // Switch to Board tab
-  await page.getByRole('tab', { name: 'Board' }).click();
-  await snap(page, '04-canvas-v2-board');
-  await page.getByRole('tab', { name: 'Main image' }).click();
+  // Open Patch Studio, draw rectangle mask, import synthetic patch, apply & save variant
+  await page.getByRole('button', { name: 'Open in Patch Studio', exact: true }).click();
+  const patchStudio = page.getByRole('dialog', { name: 'Patch Studio' });
+  const surface = patchStudio.getByLabel('Patch Studio selection canvas');
+  await surface.waitFor({ state: 'visible' });
+  const bounds = await surface.boundingBox();
+  if (!bounds || bounds.width < 20 || bounds.height < 20) throw new Error('Patch Studio canvas missing');
+  await page.mouse.move(bounds.x + bounds.width * 0.25, bounds.y + bounds.height * 0.25);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.72, bounds.y + bounds.height * 0.72, { steps: 8 });
+  await page.mouse.up();
 
-  // Trigger a dry-run generation through the live FastAPI queue
-  await page.getByRole('button', { name: 'Open generation setup' }).click();
-  const dryRunSwitch = page.getByRole('checkbox', { name: /Dry Run/i }).first();
-  if (await dryRunSwitch.isVisible().catch(() => false)) {
-    if (!(await dryRunSwitch.isChecked())) await dryRunSwitch.click();
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mP8z8AARAwMjDAGACeAAwG1pQ6XAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  await patchStudio.locator('.ark-patch-file-btn input[type="file"]').setInputFiles({
+    name: 'synthetic-patch.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await patchStudio.getByRole('button', { name: 'Apply patch', exact: true }).click();
+  await snap(page, '05-patch-studio-applied');
+
+  const result = page.waitForResponse((r) => r.url().endsWith('/api/assets/import') && r.request().method() === 'POST');
+  await patchStudio.getByRole('button', { name: 'Save variant', exact: true }).click();
+  const response = await result;
+  if (!response.ok()) throw new Error(`Patch variant import failed: ${response.status()}`);
+  const asset = (await response.json()).asset;
+  const pathname = new URL(asset.image_url, 'http://127.0.0.1').pathname;
+  if (!asset.parent_id || !pathname.endsWith('.png')) {
+    throw new Error(`Derived asset lacks lineage or PNG extension: ${JSON.stringify(asset)}`);
   }
-  await page.getByRole('button', { name: 'Close generation setup' }).click();
-  await page.getByRole('textbox', { name: 'Generation prompt' }).fill('Synthetic dry-run smoke screenshot');
-  await page.locator('.generate-button').click();
-  await page.waitForTimeout(3200);
-  await snap(page, '05-after-dry-run-generation');
+  report.derivedAsset = { id: asset.id, parentId: asset.parent_id };
+  await patchStudio.waitFor({ state: 'hidden' });
+  await snap(page, '06-patch-variant-saved');
 } catch (err) {
   report.errors.push(err.message);
 } finally {

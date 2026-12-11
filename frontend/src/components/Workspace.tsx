@@ -2,7 +2,7 @@ import {AssetActionMenu,type AssetMenuTarget} from './library/AssetActionMenu';
 import {readClipboardImage} from '../lib/clipboard-images';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {motion} from 'motion/react';
-import {Info,Bookmark,Brush,Crop,Expand,GitCompareArrows,Hand,Layers3,Maximize2,Minus,Plus,ScanSearch,SlidersHorizontal,LayoutGrid} from 'lucide-react';
+import {Info,Bookmark,Brush,Crop,Expand,GitCompareArrows,Hand,Layers,Layers3,Maximize2,Minus,Plus,ScanSearch,SlidersHorizontal,LayoutGrid} from 'lucide-react';
 import type {StudioAsset,WorkspaceTab,WorkspaceTool} from '../types/studio';
 import {ArkCanvasToolbar,CanvasToolbarDivider,CanvasToolbarGroup} from './primitives/ArkCanvasToolbar';
 import {IterationDeck} from './IterationDeck';
@@ -33,13 +33,14 @@ interface WorkspaceProps {
   onImportEdited: (file:File,parentId?:string)=>void;
   onAttachEdited: (file:File)=>void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
+  onOpenPatchStudio?: (id: string) => void;
   onToast: (message: string, detail?: string) => void;
 }
 
 
 const tabs:Array<{id:WorkspaceTab;label:string}>=[{id:'main',label:'Main image'},{id:'reference',label:'Reference image'},{id:'extra',label:'Extra image'}];
 const tools=[{id:'pan',label:'Pan image',Icon:Hand},{id:'inspect',label:'Detail lens',Icon:ScanSearch},{id:'compare',label:'Compare images',Icon:GitCompareArrows},{id:'mask',label:'Paint mask',Icon:Brush},{id:'crop',label:'Crop and transform',Icon:Crop},{id:'adjust',label:'Image adjustments',Icon:SlidersHorizontal}] as const;
-export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags}:WorkspaceProps){
+export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags,onOpenPatchStudio}:WorkspaceProps){
  const stageRef=useRef<HTMLDivElement>(null),commands=useRef<CanvasCommands|null>(null);
  const [extraId,setExtraId]=useState(''),[boardOpen,setBoardOpen]=useState(false),[iterationsOpen,setIterationsOpen]=useState(false);
  const drawerToggleRef=useRef<HTMLButtonElement>(null);
@@ -83,7 +84,7 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
  <button type="button" className="canvas-zoom-readout" title="View and export options" aria-label="View and export options" onClick={()=>commands.current?.viewOptions()}>{Math.round(zoom)}%</button>
  <CanvasToolbarGroup><button type="button" title="Zoom out" aria-label="Zoom out" onClick={()=>commands.current?.zoom(.8)} disabled={loading||emptyReference}><Minus size={17}/></button><button type="button" title="Zoom in" aria-label="Zoom in" onClick={()=>commands.current?.zoom(1.25)} disabled={loading||emptyReference}><Plus size={17}/></button></CanvasToolbarGroup><CanvasToolbarDivider/>
  {tools.map(({id,label,Icon})=><button type="button" key={id} title={label} aria-label={label} aria-pressed={tool===id} disabled={loading||emptyReference||(id==='compare'&&tab!=='main')} onClick={()=>onToolChange(id)}><Icon size={18} strokeWidth={1.7}/></button>)}
- <CanvasToolbarDivider/><button type="button" title={source.keeper?'Remove from Keepers':'Mark as Keeper'} aria-label={source.keeper?'Remove from Keepers':'Mark as Keeper'} aria-pressed={source.keeper} disabled={loading||emptyReference||!sourceInLibrary} onClick={()=>onToggleKeeper(source.id)}><Bookmark size={17} fill={source.keeper?'currentColor':'none'}/></button><button type="button" title="Image information" aria-label="Image information" disabled={loading||emptyReference} onClick={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels?.replace('x','×')].filter(Boolean).join(' · '))}><Info size={17}/></button>
+ <CanvasToolbarDivider/>{onOpenPatchStudio&&<button type="button" title="Open in Patch Studio" aria-label="Open in Patch Studio" disabled={loading||emptyReference||!sourceInLibrary} onClick={()=>onOpenPatchStudio(source.id)}><Layers size={17}/></button>}<button type="button" title={source.keeper?'Remove from Keepers':'Mark as Keeper'} aria-label={source.keeper?'Remove from Keepers':'Mark as Keeper'} aria-pressed={source.keeper} disabled={loading||emptyReference||!sourceInLibrary} onClick={()=>onToggleKeeper(source.id)}><Bookmark size={17} fill={source.keeper?'currentColor':'none'}/></button><button type="button" title="Image information" aria-label="Image information" disabled={loading||emptyReference} onClick={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels?.replace('x','×')].filter(Boolean).join(' · '))}><Info size={17}/></button>
            <button ref={drawerToggleRef} type="button" className="canvas-iterations-button" disabled={loading} aria-expanded={iterationsOpen && !loading} aria-controls={iterationsOpen ? 'canvas-iteration-drawer' : undefined} title={iterationsOpen ? 'Collapse iterations' : 'Show iterations'} onClick={(event) => {
             if (!iterationsOpen && event.detail === 0) {
               requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#canvas-iteration-drawer .iteration-thumb')?.focus());
@@ -96,7 +97,7 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
 
  <button type="button" title="Fullscreen" aria-label="Fullscreen" onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void stageRef.current?.parentElement?.requestFullscreen?.();}}><Expand size={17}/></button>
  </ArkCanvasToolbar></div>}
- {context&&sourceInLibrary&&<AssetActionMenu asset={source} position={context} onDismiss={dismissContext} onOpen={onSelectAsset} onInspect={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels].filter(Boolean).join(' · '))} onCompare={onCompareAsset} onAddReference={onSendToReference} onToggleKeeper={onToggleKeeper} onDelete={onDeleteAsset} onToast={onToast} onSaveTags={onSaveTags}
+ {context&&sourceInLibrary&&<AssetActionMenu asset={source} position={context} onDismiss={dismissContext} onOpen={onSelectAsset} onInspect={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels].filter(Boolean).join(' · '))} onCompare={onCompareAsset} onAddReference={onSendToReference} onToggleKeeper={onToggleKeeper} onDelete={onDeleteAsset} onToast={onToast} onSaveTags={onSaveTags} onOpenPatchStudio={onOpenPatchStudio}
   canvasActions={{copy:()=>commands.current?.copy(),save:()=>commands.current?.save(),extra:()=>{setExtraId(source.id);onTabChange('extra');onToolChange('pan');},paste:()=>{void readClipboardImage().then(f=>f?onImportEdited(f):onToast('Clipboard contains no image')).catch(()=>onToast('Clipboard unavailable','Focus the canvas and use Ctrl+V or import a file.'));}}}/>}
  </div></section>;
 }

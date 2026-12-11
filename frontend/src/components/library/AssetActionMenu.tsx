@@ -2,7 +2,7 @@ import {useAssetTags} from '../../lib/asset-tags';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Trash2, X } from 'lucide-react';
+import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Layers, Trash2, X } from 'lucide-react';
 import type { StudioAsset } from '../../types/studio';
 
 export interface AssetMenuTarget {
@@ -17,6 +17,7 @@ interface AssetActionMenuProps {
   onDismiss: () => void;
   onSelect?: (id: string) => void;
   onSaveTags?: (id:string,tags:string[])=>Promise<void>;
+  onOpenPatchStudio?: (id: string) => void;
   canvasActions?: {copy:()=>void;save:()=>void;extra:()=>void;paste:()=>void};
   onOpen: (id: string) => void;
   onInspect: (id: string) => void;
@@ -29,7 +30,7 @@ interface AssetActionMenuProps {
 
 export function AssetActionMenu({
   asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare, canvasActions,
-  onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags,
+  onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags, onOpenPatchStudio,
 }: AssetActionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const tags=useAssetTags(s=>s.byAsset[asset.id]);
@@ -119,6 +120,9 @@ export function AssetActionMenu({
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}
       <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in workspace</button>
+      {onOpenPatchStudio && (
+        <button type="button" role="menuitem" onClick={() => act(() => onOpenPatchStudio(asset.id))}><Layers size={15}/> Open in Patch Studio</button>
+      )}
       <button type="button" role="menuitem" onClick={() => act(() => onInspect(asset.id))}><Images size={15}/> Asset details</button>
       <button type="button" role="menuitem" onClick={() => act(() => onCompare(asset.id))}><GitCompareArrows size={15}/> Compare with main</button>
       <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><ImagePlus size={15}/> Send to reference</button>

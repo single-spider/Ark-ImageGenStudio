@@ -25,6 +25,7 @@ interface GalleryProps {
   onDelete: (id: string) => void;
   onImport: (file: File) => void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
+  onOpenPatchStudio?: (id: string) => void;
   onToast: (message: string, detail?: string) => void;
 }
 
@@ -35,7 +36,7 @@ interface GalleryProps {
 export function Gallery({
   assets, activeId, selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect,
   onSelect, onInspect, onOpenFullLibrary, onCollapse,
-  onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast, onSaveTags,
+  onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast, onSaveTags, onOpenPatchStudio,
 }: GalleryProps) {
   const [search, setSearch] = useState('');
   const tags=useAssetTags(s=>s.byAsset);
@@ -155,6 +156,7 @@ export function Gallery({
           onOpen={onSelect} onInspect={onInspect}
           onCompare={onCompare} onAddReference={onAddReference}
           onToggleKeeper={onToggleKeeper} onDelete={onDelete} onToast={onToast} onSaveTags={onSaveTags}
+          onOpenPatchStudio={onOpenPatchStudio}
         />
       )}
     </aside>
