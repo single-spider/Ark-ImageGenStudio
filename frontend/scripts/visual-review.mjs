@@ -216,6 +216,10 @@ async function scenario(size) {
       await page.getByRole('tab',{name:'Main image',exact:true}).click();
       await page.getByRole('button',{name:'View and export options',exact:true}).click();
       await capture(page,prefix+'-view-options');
+      await page.getByRole('button',{name:'Save canvas state',exact:true}).click();
+      const stateSaved=await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('ark-canvas-snapshot-v1:')));
+      if(!stateSaved)throw Error('Canvas state not saved');
+      await page.getByRole('button',{name:'Restore canvas state',exact:true}).click();
       await page.getByRole('button',{name:'View and export options',exact:true}).click();
       await page.getByRole('button',{name:'Pan image',exact:true}).click();
       await page.locator('button[title="Show iterations"]').click();

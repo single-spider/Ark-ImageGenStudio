@@ -454,12 +454,13 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     }else useAssetTags.getState().setTags(id,clean);
   }
 
-  function importGallery(file: File) {
+  function importGallery(file: File, parentId?: string) {
+    const parent = parentId ? assets.find(a=>a.id===parentId) : undefined;
     if (backend) {
       const reader = new FileReader();
       reader.onload = async () => {
         try {
-          const res = await backend.importAsset(String(reader.result), file.name);
+          const res = await backend.importAsset(String(reader.result), file.name, undefined, parent?.id);
           const mapped = backendAssetToStudio(res.asset, backend);
           setAssets((current) => [mapped, ...current]);
           setActiveId(mapped.id);
@@ -474,12 +475,12 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
       return;
     }
     const src = URL.createObjectURL(file);
-    const id = `demo-import-${Date.now()}`;
+    const id = `demo-import-${crypto.randomUUID()}`;
     const asset: StudioAsset = {
       id, src, thumb: src, title: file.name.replace(/\.[^.]+$/, ''),
       prompt: 'Locally imported preview image', seed: 0, model: 'Local import',
       createdAt: new Date().toISOString().slice(0, 10), collection: 'Imports',
-      ratio: '4:3', keeper: false, lineageId: id,
+      ratio: parent?.ratio??'4:3', keeper: false, lineageId: parent?.lineageId??parent?.id??id, parentId:parent?.id,
     };
     setAssets((current) => [asset, ...current]);
     setActiveId(asset.id);

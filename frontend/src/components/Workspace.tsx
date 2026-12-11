@@ -30,7 +30,7 @@ interface WorkspaceProps {
   onSendToReference: (id: string) => void;
   onDeleteAsset: (id: string) => void;
   onToggleKeeper: (id: string) => void;
-  onImportEdited: (file:File)=>void;
+  onImportEdited: (file:File,parentId?:string)=>void;
   onAttachEdited: (file:File)=>void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
   onToast: (message: string, detail?: string) => void;

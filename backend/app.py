@@ -197,6 +197,7 @@ class ImportRequest(BaseModel):
     base64_data: str
     filename: str = "pasted.png"
     vault_category: str | None = None
+    parent_id: str | None = None
 
 
 # ─── Bootstrap & Config Endpoints ───
@@ -399,6 +400,15 @@ def api_empty_trash():
 
 @app.post("/api/assets/import")
 def api_import_asset(req: ImportRequest):
+    # A derivative must reference an existing asset, never an arbitrary file path.
+    if req.parent_id:
+        with db._db_lock:
+            conn = db.get_conn()
+            try:
+                if conn.execute("SELECT id FROM assets WHERE id=?", (req.parent_id,)).fetchone() is None:
+                    raise HTTPException(status_code=404, detail="Parent asset not found")
+            finally:
+                conn.close()
     ts_now = datetime.now()
     base_name = f"import_{ts_now.strftime('%Y%m%d_%H%M%S_%f')}"
     img_path = db.LIBRARY_DIRS["source"] / f"{base_name}.jpg"
@@ -416,11 +426,17 @@ def api_import_asset(req: ImportRequest):
         "timestamp": ts_now.isoformat(),
         "timestamp_ms": int(ts_now.timestamp() * 1000),
     }
+    if req.parent_id:
+        meta["ref_ids"] = [req.parent_id]
+        meta["derived_from"] = req.parent_id
     atomic_json(json_path, meta)
 
     tree = read_json(db.IMAGE_TREE_PATH, {"sources": [], "lineage": {}})
-    if isinstance(tree, dict) and base_name not in tree.get("sources", []):
-        tree.setdefault("sources", []).append(base_name)
+    if isinstance(tree, dict):
+        if req.parent_id:
+            tree.setdefault("lineage", {})[base_name] = {"parent": req.parent_id, "prompt": ""}
+        elif base_name not in tree.get("sources", []):
+            tree.setdefault("sources", []).append(base_name)
         atomic_json(db.IMAGE_TREE_PATH, tree)
 
     with db._db_lock:
@@ -432,6 +448,7 @@ def api_import_asset(req: ImportRequest):
             conn.commit()
             row = conn.execute("SELECT * FROM assets WHERE id = ?", (base_name,)).fetchone()
             asset = db.row_to_dict(row)
+            db._enrich_with_lineage(conn, [asset])
         finally:
             conn.close()
 
