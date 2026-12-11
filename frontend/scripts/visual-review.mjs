@@ -78,7 +78,7 @@ async function scenario(size) {
   try {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-canvas-ready="true"]').waitFor({ state: 'visible' });
-    const assertDockClear=async()=>{await page.waitForFunction(()=>{const d=document.querySelector('.ark-global-dock')?.getBoundingClientRect(),g=document.querySelector('.generate-button')?.getBoundingClientRect();return !!d&&!!g&&(d.right<=g.left||d.left>=g.right||d.bottom<=g.top||d.top>=g.bottom);},null,{timeout:3000});};
+    const assertDockClear=async()=>{try{await page.waitForFunction(()=>{const d=document.querySelector('.ark-global-dock')?.getBoundingClientRect(),g=document.querySelector('.generate-button')?.getBoundingClientRect();return !!d&&!!g&&(d.right<=g.left||d.left>=g.right||d.bottom<=g.top||d.top>=g.bottom);},null,{timeout:3000});}catch(e){const diagnostics=await page.evaluate(()=>{const d=document.querySelector('.ark-global-dock'),g=document.querySelector('.generate-button');return {dock:d?.getBoundingClientRect().toJSON(),generate:g?.getBoundingClientRect().toJSON(),dockInline:d?.getAttribute('style'),computedLeft:d&&getComputedStyle(d).left,insideGrid:!!g?.closest('.ark-workspace-grid')};});throw Error('Dock overlap: '+JSON.stringify(diagnostics));}};
     await assertDockClear();
     await capture(page, prefix + '-library-open');
     await page.getByRole('combobox',{name:'Color theme'}).selectOption('graphite-black');
