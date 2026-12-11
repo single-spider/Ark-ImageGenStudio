@@ -12,14 +12,32 @@ interface LibraryQuery {
   recentLimit?: number;
 }
 
+export function isImportAsset(asset: StudioAsset): boolean {
+  return (
+    asset.libraryCategory === 'source'
+    || asset.collection === 'Imports'
+    || asset.collection === 'Source Images'
+    || asset.id.startsWith('demo-import-')
+  );
+}
+
+export function isGeneratedAsset(asset: StudioAsset): boolean {
+  return (
+    asset.libraryCategory === 'generated'
+    || asset.collection === 'New Generations'
+    || asset.collection === 'Generated'
+    || asset.id.startsWith('demo-generated-')
+  );
+}
+
 /** All library surfaces share the same filtering rules and asset IDs. */
 export function filterLibrary(assets: StudioAsset[], query: LibraryQuery): StudioAsset[] {
   const { scope = 'all', collection, model, search = '', sort = 'newest', recentLimit = 12 } = query;
   const needle = search.trim().toLocaleLowerCase();
   const matches = assets.filter((asset) => {
     if (scope === 'keepers' && !asset.keeper) return false;
-    if (scope === 'imports' && asset.collection !== 'Imports' && !asset.id.startsWith('demo-import-')) return false;
-    if (scope === 'generations' && asset.collection !== 'New Generations' && !asset.id.startsWith('demo-generated-')) return false;
+    if (scope === 'imports' && !isImportAsset(asset)) return false;
+    if (scope === 'generations' && !isGeneratedAsset(asset)) return false;
     if (collection && collection !== 'All collections' && asset.collection !== collection) return false;
     if (model && model !== 'All models' && asset.model !== model) return false;
     if (!needle) return true;

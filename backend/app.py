@@ -22,9 +22,16 @@ from pydantic import BaseModel
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
+import sys
+from pathlib import Path
+
+_REPO_DIR = Path(__file__).resolve().parents[1]
+if str(_REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(_REPO_DIR))
+
 from image_library import IMAGE_EXTENSIONS, atomic_json, contained_file, heartbeat, read_json, sorter_health
-from v2.backend import db
-from v2.backend.jobs import bus, queue, workflow_logs
+from . import db
+from .jobs import bus, queue, workflow_logs
 
 SESSION_TOKEN = os.environ.get("ARK_V2_TOKEN", "")
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -155,8 +162,9 @@ def serve_legacy_history(filename: str):
     try:
         path = contained_file(db.LEGACY_HISTORY_DIR, filename)
     except ValueError:
-        target = (db.LEGACY_HISTORY_DIR / filename).resolve()
-        if not str(target).startswith(str(db.LEGACY_HISTORY_DIR.resolve())):
+        root = db.LEGACY_HISTORY_DIR.resolve()
+        target = (root / filename).resolve()
+        if not target.is_relative_to(root):
             raise HTTPException(403)
         path = target
     if not path.is_file():
@@ -359,6 +367,9 @@ def api_batch_patch(payload: BatchAssetPatch):
                     "UPDATE assets SET curation_state=?, vault_category=? WHERE id=?",
                     (curation, vault_cat, aid),
                 )
+                updated = conn.execute("SELECT * FROM assets WHERE id = ?", (aid,)).fetchone()
+                if updated:
+                    db._upsert_fts(conn, dict(updated))
                 updated_ids.append(aid)
             conn.commit()
         finally:
@@ -372,12 +383,14 @@ def api_batch_patch(payload: BatchAssetPatch):
 @app.post("/api/assets/empty-trash")
 def api_empty_trash():
     deleted: list[str] = []
+    deleted_mirrors: list[tuple[str, str]] = []
     with db._db_lock:
         conn = db.get_conn()
         try:
             rows = conn.execute("SELECT id, file_path, thumb_path FROM assets WHERE curation_state = 'trash'").fetchall()
             for row in rows:
                 aid = row["id"]
+                suffix = Path(row["file_path"]).suffix if row["file_path"] else ""
                 for p in (row["file_path"], row["thumb_path"]):
                     if p and os.path.isfile(p):
                         os.remove(p)
@@ -391,11 +404,23 @@ def api_empty_trash():
                 conn.execute("UPDATE lineage SET parent_id=? WHERE parent_id=?", (grandparent, aid))
                 conn.execute("DELETE FROM lineage WHERE child_id=?", (aid,))
                 deleted.append(aid)
+                deleted_mirrors.append((aid, suffix))
             conn.commit()
         finally:
             conn.close()
+    for aid, suffix in deleted_mirrors:
+        db.remove_asset_mirrors(aid, suffix)
     bus.emit("library_synced", {"deleted": len(deleted)})
     return {"deleted": deleted}
+
+
+def _import_extension(base64_data: str, filename: str) -> str:
+    header = base64_data.split(",", 1)[0].lower() if "," in base64_data else ""
+    if "image/png" in header or filename.lower().endswith(".png"):
+        return ".png"
+    if "image/webp" in header or filename.lower().endswith(".webp"):
+        return ".webp"
+    return ".jpg"
 
 
 @app.post("/api/assets/import")
@@ -411,7 +436,8 @@ def api_import_asset(req: ImportRequest):
                 conn.close()
     ts_now = datetime.now()
     base_name = f"import_{ts_now.strftime('%Y%m%d_%H%M%S_%f')}"
-    img_path = db.LIBRARY_DIRS["source"] / f"{base_name}.jpg"
+    ext = _import_extension(req.base64_data, req.filename)
+    img_path = db.LIBRARY_DIRS["source"] / f"{base_name}{ext}"
     thumb_path = db.THUMBS_DIR / f"thumb_{base_name}.jpg"
     json_path = db.JSON_DIR / f"{base_name}.json"
 
@@ -460,11 +486,13 @@ def api_import_asset(req: ImportRequest):
 
 @app.delete("/api/assets/{asset_id}")
 def api_delete_asset(asset_id: str):
+    suffix = ""
     with db._db_lock:
         conn = db.get_conn()
         try:
             row = conn.execute("SELECT file_path, thumb_path FROM assets WHERE id = ?", (asset_id,)).fetchone()
             if row:
+                suffix = Path(row["file_path"]).suffix if row["file_path"] else ""
                 for p in (row["file_path"], row["thumb_path"]):
                     if p and os.path.isfile(p):
                         os.remove(p)
@@ -481,6 +509,7 @@ def api_delete_asset(asset_id: str):
             conn.commit()
         finally:
             conn.close()
+    db.remove_asset_mirrors(asset_id, suffix)
     bus.emit("asset_deleted", {"id": asset_id})
     return {"ok": True}
 

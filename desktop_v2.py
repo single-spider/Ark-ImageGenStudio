@@ -9,9 +9,13 @@ import threading
 import time
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+REPO_DIR = Path(__file__).resolve().parent
+for _candidate in (REPO_DIR, REPO_DIR.parent):
+    if (_candidate / "image_library.py").is_file() and str(_candidate) not in sys.path:
+        sys.path.insert(0, str(_candidate))
+        break
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
 
 from image_library import data_dir  # noqa: E402
 
@@ -32,7 +36,7 @@ class DesktopApi:
     def save_image_as(self, asset_id: str) -> dict:
         import webview
         import shutil
-        from v2.backend import db
+        from backend import db
 
         with db._db_lock:
             conn = db.get_conn()
@@ -55,7 +59,7 @@ class DesktopApi:
         return {"success": False, "error": "Cancelled"}
 
     def open_library_folder(self) -> None:
-        from v2.backend import db
+        from backend import db
         target = str(db.LIBRARY_ROOT.resolve())
         if os.name == "nt":
             os.startfile(target)
@@ -69,7 +73,12 @@ def main() -> None:
 
     import uvicorn
     import webview
-    from v2.backend.app import app
+    from backend.app import FRONTEND_DIST, app
+
+    if not dev_mode and not FRONTEND_DIST.is_dir():
+        raise RuntimeError(
+            f"Frontend build not found at {FRONTEND_DIST}. Run 'cd frontend && npm ci && npm run build' or launch with --dev."
+        )
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)

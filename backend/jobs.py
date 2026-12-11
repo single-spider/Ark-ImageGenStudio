@@ -18,8 +18,15 @@ from typing import Any
 import requests
 from PIL import Image, ImageDraw
 
+import sys
+from pathlib import Path
+
+_REPO_DIR = Path(__file__).resolve().parents[1]
+if str(_REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(_REPO_DIR))
+
 from image_library import atomic_json, read_json
-from v2.backend import db
+from . import db
 
 
 class EventBus:

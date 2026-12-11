@@ -4,8 +4,8 @@ Use the current hosted Ark frontend with the existing Windows FastAPI library an
 
 ## Prerequisites
 
-- Windows, Firefox 128+ and the working local Ark backend, with its Python environment.
-- The backend must be in its existing `v2` folder, alongside the legacy project's `image_library.py` (in the parent directory). This repository does not contain that helper. The native host uses the existing `v2.backend.app` imports and does not reimplement or move the library.
+- Windows, Firefox 128+ and an Ark v2 Python environment (`pip install -r requirements.txt`).
+- `-BackendRoot` may point either to a standalone `Ark-ImageGenStudio` repository checkout (which includes `image_library.py` and `backend/app.py`) or to the legacy `v2` folder nested inside the local master directory. The native host loads `backend.app` directly.
 - Ensure the local backend source is compatible with this repo's `backend/` routes, especially Scratchpad and Garbage Bin. If your current checkout has a different name or location, use the working backend's actual path; the installer checks the legacy package layout rather than guessing.
 - Close any running Ark desktop instance before connecting. The bridge starts the same backend lifecycle, which may index files, consolidate legacy media, create thumbnails and emit heartbeat. Do not run two backend instances against the same database or archive. Back up important local state before the first integration test.
 

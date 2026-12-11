@@ -14,9 +14,32 @@ from urllib.parse import quote
 
 from PIL import Image
 
-ROOT_DIR = Path(__file__).resolve().parents[2]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+REPO_DIR = Path(__file__).resolve().parents[1]
+for _candidate in (REPO_DIR, REPO_DIR.parent):
+    if (_candidate / "image_library.py").is_file() and str(_candidate) not in sys.path:
+        sys.path.insert(0, str(_candidate))
+        break
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+
+def _detect_legacy_root() -> Path | None:
+    """Resolve optional v1 workspace root without scanning unrelated parent folders."""
+    explicit = os.environ.get("ARK_LEGACY_ROOT", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    parent = REPO_DIR.parent
+    if REPO_DIR.name.lower() == "v2" and (
+        (parent / "main.py").is_file() or (parent / "web" / "generation_history").is_dir()
+    ):
+        return parent
+    if (REPO_DIR / "web" / "generation_history").is_dir():
+        return REPO_DIR
+    return None
+
+
+LEGACY_ROOT = _detect_legacy_root()
+ROOT_DIR = LEGACY_ROOT or REPO_DIR
 
 from image_library import (  # noqa: E402
     CATEGORIES,
@@ -40,7 +63,7 @@ LIBRARY_DIRS = {key: LIBRARY_ROOT / value for key, value in CATEGORIES.items()}
 VAULT_MIRROR_ROOT = LIBRARY_ROOT / "Reference Vault"
 FINALS_MIRROR_ROOT = LIBRARY_ROOT / "Finals"
 
-LEGACY_HISTORY_DIR = ROOT_DIR / "web" / "generation_history"
+LEGACY_HISTORY_DIR = (LEGACY_ROOT / "web" / "generation_history") if LEGACY_ROOT else (DATA_DIR / "legacy_history")
 LEGACY_IMPORTS_DIR = LEGACY_HISTORY_DIR / "imported"
 CONFIG_PATH = DATA_DIR / "ark_studio_config.json"
 PRESETS_PATH = DATA_DIR / "presets.json"
@@ -308,9 +331,9 @@ def consolidate_legacy_media() -> dict[str, int]:
             if entry.is_file():
                 _move_media_file(entry, "source")
 
-    # 2. Consolidate workspace Images/ folder
-    workspace_images = ROOT_DIR / "Images"
-    if workspace_images.is_dir():
+    # 2. Consolidate workspace Images/ folder (only when running against an explicit/detected v1 workspace)
+    workspace_images = (LEGACY_ROOT / "Images") if LEGACY_ROOT else None
+    if workspace_images and workspace_images.is_dir():
         for entry in list(workspace_images.iterdir()):
             if entry.is_file():
                 cat = "generated" if entry.name.startswith("output_") else "source"
@@ -533,6 +556,19 @@ def sync_asset_mirrors(asset_id: str) -> None:
                 final_dest.unlink(missing_ok=True)
         finally:
             conn.close()
+
+
+def remove_asset_mirrors(asset_id: str, suffix: str = "") -> None:
+    """Remove any Reference Vault or Finals mirror hardlinks for a deleted asset."""
+    candidates = [f"{asset_id}{suffix.lower()}"] if suffix else [f"{asset_id}{ext}" for ext in IMAGE_EXTENSIONS]
+    if VAULT_MIRROR_ROOT.is_dir():
+        for sub in VAULT_MIRROR_ROOT.iterdir():
+            if sub.is_dir():
+                for name in candidates:
+                    (sub / name).unlink(missing_ok=True)
+    if FINALS_MIRROR_ROOT.is_dir():
+        for name in candidates:
+            (FINALS_MIRROR_ROOT / name).unlink(missing_ok=True)
 
 
 def row_to_dict(row: sqlite3.Row) -> dict[str, Any]:

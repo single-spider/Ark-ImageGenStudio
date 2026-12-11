@@ -4,8 +4,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $backend = (Resolve-Path $BackendRoot).Path
-if ((Split-Path $backend -Leaf) -ne "v2" -or !(Test-Path (Join-Path $backend "backend\app.py")) -or !(Test-Path (Join-Path (Split-Path $backend -Parent) "image_library.py"))) {
-    throw "Provide the existing working v2 directory next to image_library.py (not the GitHub frontend root)."
+$hasImageLibrary = (Test-Path (Join-Path $backend "image_library.py")) -or (Test-Path (Join-Path (Split-Path $backend -Parent) "image_library.py"))
+if (!(Test-Path (Join-Path $backend "backend\app.py")) -or !$hasImageLibrary) {
+    throw "Provide the Ark backend root containing backend\app.py and image_library.py."
 }
 $python = (Get-Command $PythonExe -ErrorAction Stop).Source
 & $python -c "import uvicorn, fastapi, watchdog, PIL, requests, websockets"

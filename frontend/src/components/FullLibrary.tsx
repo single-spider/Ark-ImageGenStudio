@@ -10,7 +10,7 @@ import { AssetActionMenu } from './library/AssetActionMenu';
 import type { AssetMenuTarget } from './library/AssetActionMenu';
 import { LibraryTile } from './library/LibraryTile';
 import { LineagePacksView } from './library/LineagePacksView';
-import { filterLibrary, resolveLibraryAssetId } from '../lib/library';
+import { filterLibrary, isGeneratedAsset, isImportAsset, resolveLibraryAssetId } from '../lib/library';
 import type { LibraryScope, LibrarySort } from '../lib/library';
 import { solveOrganicMasonry } from '../lib/organicMasonry';
 import type { StudioAsset } from '../types/studio';
@@ -101,8 +101,8 @@ export function FullLibrary({
     let generations = 0;
     for (const asset of catalog) {
       if (asset.keeper) keepers += 1;
-      if (asset.collection === 'Imports') imports += 1;
-      if (asset.collection === 'New Generations') generations += 1;
+      if (isImportAsset(asset)) imports += 1;
+      if (isGeneratedAsset(asset)) generations += 1;
     }
     return {
       all: catalog.length,

@@ -84,20 +84,24 @@ def main():
     if len(sys.argv) < 2:
         raise RuntimeError("Backend path not supplied. Run install.ps1.")
     backend = Path(sys.argv[1]).resolve()
-    if backend.name.lower() != "v2" or not (backend / "backend" / "app.py").is_file() or not (backend.parent / "image_library.py").is_file():
-        raise RuntimeError("Expected existing v2 folder next to image_library.py.")
+    has_image_library = (backend / "image_library.py").is_file() or (backend.parent / "image_library.py").is_file()
+    if not (backend / "backend" / "app.py").is_file() or not has_image_library:
+        raise RuntimeError("Expected Ark backend root containing backend/app.py and image_library.py.")
     if len(sys.argv) < 4 or sys.argv[-1] != EXTENSION_ID:
         raise RuntimeError("Native host must be launched by Ark Local Bridge.")
     first = receive()
     if not first or first.get("action") != "start":
         return
-    sys.path.insert(0, str(backend.parent))
-    os.chdir(backend.parent)
+    if (backend.parent / "image_library.py").is_file() and str(backend.parent) not in sys.path:
+        sys.path.insert(0, str(backend.parent))
+    if str(backend) not in sys.path:
+        sys.path.insert(0, str(backend))
+    os.chdir(backend)
     token = secrets.token_urlsafe(32)
     os.environ["ARK_V2_TOKEN"] = token
     import uvicorn
-    from v2.backend.app import app
-    from v2.backend import db
+    from backend.app import app
+    from backend import db
 
     # Bind once before starting, avoiding a port-selection race.
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

@@ -39,3 +39,9 @@ Thumbs.db
 
 # Archives
 *.zip
+
+# Synthetic test & screenshot artifacts
+.smoke-data/
+visual-review/
+visual-review-backend/
+playwright-report/

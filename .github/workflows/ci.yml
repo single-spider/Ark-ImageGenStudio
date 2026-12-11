@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m compileall -q backend desktop_v2.py native_bridge
+      - run: python -m compileall -q backend desktop_v2.py native_bridge image_library.py scripts
 
   firefox-bridge:
     name: Firefox bridge checks and unpacked artifact
