@@ -1,89 +1,142 @@
-import type { PatchFitMode, PatchShape } from '../../lib/patch-studio';
+import type { MaskTint, PatchFitMode } from '../../lib/patch-studio';
 
-function drawShapePath(ctx: CanvasRenderingContext2D, shape: PatchShape): void {
-  const x = shape.width < 0 ? shape.x + shape.width : shape.x;
-  const y = shape.height < 0 ? shape.y + shape.height : shape.y;
-  const w = Math.abs(shape.width);
-  const h = Math.abs(shape.height);
-  if (w < 1 || h < 1) return;
+export const MASK_TINT_RGB: Record<MaskTint, [number, number, number]> = {
+  red: [239, 68, 68],
+  purple: [139, 92, 246],
+  cyan: [34, 211, 238],
+  black: [10, 12, 16],
+};
 
-  ctx.beginPath();
-  if (shape.type === 'ellipse') {
-    ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+/** Stamp a single soft or hard circular dab onto the mask canvas. */
+export function stampBrushDab(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  hardness: number,
+  erase: boolean,
+): void {
+  const r = Math.max(1, radius);
+  ctx.save();
+  ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
+  if (hardness >= 98) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   } else {
-    ctx.rect(x, y, w, h);
+    const inner = Math.max(0, Math.min(0.98, hardness / 100)) * r;
+    const grad = ctx.createRadialGradient(x, y, inner, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.closePath();
+  ctx.restore();
 }
 
-export async function buildPatchMask(
-  width: number,
-  height: number,
-  shapes: PatchShape[],
+/** Paint a smooth interpolated stroke between two image-space points. */
+export function paintBrushSegment(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  diameter: number,
+  hardness: number,
+  erase: boolean,
+): void {
+  const radius = Math.max(1, diameter / 2);
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  const step = Math.max(1, radius * 0.22);
+  const steps = Math.max(1, Math.ceil(dist / step));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    stampBrushDab(ctx, x0 + dx * t, y0 + dy * t, radius, hardness, erase);
+  }
+}
+
+/** Fill a freehand polygon (lasso) into or out of the mask canvas. */
+export function fillLassoPolygon(
+  ctx: CanvasRenderingContext2D,
+  points: Array<{ x: number; y: number }>,
+  erase: boolean,
+): void {
+  if (points.length < 3) return;
+  ctx.save();
+  ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over';
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x, points[i].y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Check whether the mask canvas has any painted alpha pixels. */
+export function maskHasPixels(maskCanvas: HTMLCanvasElement): boolean {
+  const ctx = maskCanvas.getContext('2d');
+  if (!ctx) return false;
+  const { data } = ctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
+  for (let i = 3; i < data.length; i += 16) {
+    if (data[i] > 0) return true;
+  }
+  return false;
+}
+
+/** Produce final processed alpha mask applying invert and feather blur. */
+export function finalizeMask(
+  rawMask: HTMLCanvasElement,
   invert: boolean,
   feather: number,
-): Promise<HTMLCanvasElement> {
-  const raw = document.createElement('canvas');
-  raw.width = Math.max(1, Math.round(width));
-  raw.height = Math.max(1, Math.round(height));
-  const rctx = raw.getContext('2d');
-  if (!rctx) return raw;
-
-  if (shapes.length === 0) {
-    // No shapes = full canvas selected unless inverted
-    if (!invert) {
-      rctx.fillStyle = '#ffffff';
-      rctx.fillRect(0, 0, raw.width, raw.height);
-    }
-    return raw;
-  }
-
-  for (const shape of shapes) {
-    rctx.save();
-    rctx.globalCompositeOperation = shape.subtract ? 'destination-out' : 'source-over';
-    rctx.fillStyle = '#ffffff';
-    drawShapePath(rctx, shape);
-    rctx.fill();
-    rctx.restore();
-  }
-
-  let finalCanvas = raw;
+): HTMLCanvasElement {
+  const w = rawMask.width;
+  const h = rawMask.height;
+  let working = rawMask;
 
   if (invert) {
     const inv = document.createElement('canvas');
-    inv.width = raw.width;
-    inv.height = raw.height;
+    inv.width = w;
+    inv.height = h;
     const ictx = inv.getContext('2d');
     if (ictx) {
       ictx.fillStyle = '#ffffff';
-      ictx.fillRect(0, 0, inv.width, inv.height);
+      ictx.fillRect(0, 0, w, h);
       ictx.globalCompositeOperation = 'destination-out';
-      ictx.drawImage(raw, 0, 0);
+      ictx.drawImage(rawMask, 0, 0);
     }
-    finalCanvas = inv;
+    working = inv;
   }
 
   if (feather > 0) {
     const blurred = document.createElement('canvas');
-    blurred.width = raw.width;
-    blurred.height = raw.height;
+    blurred.width = w;
+    blurred.height = h;
     const bctx = blurred.getContext('2d');
     if (bctx) {
-      bctx.filter = `blur(${Math.min(80, Math.max(0, feather))}px)`;
-      bctx.drawImage(finalCanvas, 0, 0);
+      bctx.filter = `blur(${Math.min(64, Math.max(0, feather))}px)`;
+      bctx.drawImage(working, 0, 0);
       bctx.filter = 'none';
     }
     return blurred;
   }
 
-  return finalCanvas;
+  return working;
 }
 
-export async function renderMaskedSource(
+/** Render source image masked by the finalized mask (blackout or transparent). */
+export function renderMaskedSource(
   source: HTMLImageElement,
   mask: HTMLCanvasElement,
   mode: 'blackout' | 'transparent' = 'blackout',
-): Promise<HTMLCanvasElement> {
+): HTMLCanvasElement {
   const w = source.naturalWidth || source.width;
   const h = source.naturalHeight || source.height;
   const out = document.createElement('canvas');
@@ -107,6 +160,19 @@ export async function renderMaskedSource(
     ctx.fillRect(0, 0, w, h);
   }
   ctx.drawImage(cutout, 0, 0);
+  return out;
+}
+
+/** Render opaque black-and-white mask PNG (white = masked region, black = unmasked). */
+export function renderBlackWhiteMask(mask: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = mask.width;
+  out.height = mask.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return out;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(mask, 0, 0);
   return out;
 }
 
@@ -143,7 +209,7 @@ export function computePatchRect(
   return { x, y, width: finalW, height: finalH };
 }
 
-export async function compositePatch(
+export function compositePatch(
   source: HTMLImageElement,
   patch: HTMLImageElement,
   mask: HTMLCanvasElement,
@@ -154,7 +220,7 @@ export async function compositePatch(
     scale: number;
     opacity?: number;
   },
-): Promise<HTMLCanvasElement> {
+): HTMLCanvasElement {
   const sw = source.naturalWidth || source.width;
   const sh = source.naturalHeight || source.height;
   const pw = patch.naturalWidth || patch.width;
@@ -166,10 +232,8 @@ export async function compositePatch(
   const ctx = out.getContext('2d');
   if (!ctx) return out;
 
-  // Base source image
   ctx.drawImage(source, 0, 0, sw, sh);
 
-  // Transformed patch masked to selection
   const patchLayer = document.createElement('canvas');
   patchLayer.width = sw;
   patchLayer.height = sh;

@@ -135,6 +135,7 @@ try {
     'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mP8z8AARAwMjDAGACeAAwG1pQ6XAAAAAElFTkSuQmCC',
     'base64',
   );
+  await patchStudio.getByRole('tab', { name: /^Patch/ }).click();
   await patchStudio.locator('.ark-patch-file-btn input[type="file"]').setInputFiles({
     name: 'synthetic-patch.png',
     mimeType: 'image/png',

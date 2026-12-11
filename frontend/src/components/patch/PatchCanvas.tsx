@@ -1,51 +1,125 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ellipse, Group, Image as KonvaImage, Layer, Rect, Stage, Transformer } from 'react-konva';
-import type Konva from 'konva';
-import type { PatchShape, PatchTool } from '../../lib/patch-studio';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, RefObject, WheelEvent as ReactWheelEvent } from 'react';
+import type { MaskTint, PatchTool } from '../../lib/patch-studio';
+import {
+  fillLassoPolygon,
+  MASK_TINT_RGB,
+  paintBrushSegment,
+} from './patch-raster';
+
+export type PatchViewMode = 'mask' | 'patched' | 'original';
+
+export interface PatchCanvasHandle {
+  fit: () => void;
+  zoomTo: (scale: number) => void;
+  zoomBy: (factor: number) => void;
+}
 
 interface PatchCanvasProps {
   sourceImage: HTMLImageElement | null;
+  maskCanvas: HTMLCanvasElement | null;
+  maskVersion: number;
   previewCanvas: HTMLCanvasElement | null;
-  showPatched: boolean;
-  showMaskOverlay: boolean;
+  viewMode: PatchViewMode;
   tool: PatchTool;
-  subtractMode: boolean;
-  shapes: PatchShape[];
-  selectedId: string | null;
-  onSelectShape: (id: string | null) => void;
-  onAddShape: (shape: PatchShape) => void;
-  onUpdateShape: (id: string, patch: Partial<PatchShape>) => void;
-  onToolChange: (tool: PatchTool) => void;
+  brushSize: number;
+  brushHardness: number;
+  maskOpacity: number;
+  maskTint: MaskTint;
+  invertMask: boolean;
+  onMaskStrokeStart: () => void;
+  onMaskChange: () => void;
+  onZoomChange: (pct: number) => void;
+  canvasRef: RefObject<PatchCanvasHandle | null>;
 }
 
 export function PatchCanvas({
   sourceImage,
+  maskCanvas,
+  maskVersion,
   previewCanvas,
-  showPatched,
-  showMaskOverlay,
+  viewMode,
   tool,
-  subtractMode,
-  shapes,
-  selectedId,
-  onSelectShape,
-  onAddShape,
-  onUpdateShape,
-  onToolChange,
+  brushSize,
+  brushHardness,
+  maskOpacity,
+  maskTint,
+  invertMask,
+  onMaskStrokeStart,
+  onMaskChange,
+  onZoomChange,
+  canvasRef,
 }: PatchCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const transformerRef = useRef<Konva.Transformer>(null);
-  const shapeRefs = useRef<Map<string, Konva.Node>>(new Map());
-  const [box, setBox] = useState({ width: 720, height: 540 });
-  const [draft, setDraft] = useState<PatchShape | null>(null);
-  const drawOrigin = useRef<{ x: number; y: number } | null>(null);
+  const viewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const tintBufferRef = useRef<HTMLCanvasElement | null>(null);
 
+  const [viewport, setViewport] = useState({ width: 800, height: 600 });
+  const [cam, setCam] = useState({ x: 0, y: 0, scale: 1 });
+  const [spacePan, setSpacePan] = useState(false);
+  const [cursor, setCursor] = useState<{ x: number; y: number; visible: boolean }>({
+    x: 0,
+    y: 0,
+    visible: false,
+  });
+
+  const drawingRef = useRef(false);
+  const panningRef = useRef(false);
+  const lastImgPtRef = useRef<{ x: number; y: number } | null>(null);
+  const panStartRef = useRef<{ x: number; y: number; camX: number; camY: number } | null>(null);
+  const lassoPtsRef = useRef<Array<{ x: number; y: number }>>([]);
+  const [lassoTick, setLassoTick] = useState(0);
+
+  const imgW = sourceImage?.naturalWidth || sourceImage?.width || 0;
+  const imgH = sourceImage?.naturalHeight || sourceImage?.height || 0;
+
+  const fitToView = useCallback(() => {
+    if (!imgW || !imgH || !viewport.width || !viewport.height) return;
+    const pad = 28;
+    const availW = Math.max(80, viewport.width - pad * 2);
+    const availH = Math.max(80, viewport.height - pad * 2);
+    const scale = Math.min(availW / imgW, availH / imgH);
+    const x = (viewport.width - imgW * scale) / 2;
+    const y = (viewport.height - imgH * scale) / 2;
+    setCam({ x, y, scale });
+    onZoomChange(Math.round(scale * 100));
+  }, [imgH, imgW, onZoomChange, viewport.height, viewport.width]);
+
+  useImperativeHandle(
+    canvasRef,
+    () => ({
+      fit: fitToView,
+      zoomTo: (targetScale: number) => {
+        if (!imgW || !imgH) return;
+        const clamped = Math.max(0.1, Math.min(8, targetScale));
+        const x = (viewport.width - imgW * clamped) / 2;
+        const y = (viewport.height - imgH * clamped) / 2;
+        setCam({ x, y, scale: clamped });
+        onZoomChange(Math.round(clamped * 100));
+      },
+      zoomBy: (factor: number) => {
+        setCam((prev) => {
+          const nextScale = Math.max(0.1, Math.min(8, prev.scale * factor));
+          const cx = viewport.width / 2;
+          const cy = viewport.height / 2;
+          const nx = cx - ((cx - prev.x) / prev.scale) * nextScale;
+          const ny = cy - ((cy - prev.y) / prev.scale) * nextScale;
+          onZoomChange(Math.round(nextScale * 100));
+          return { x: nx, y: ny, scale: nextScale };
+        });
+      },
+    }),
+    [fitToView, imgH, imgW, onZoomChange, viewport.height, viewport.width],
+  );
+
+  // Observe container resize
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 20 && rect.height > 20) {
-        setBox({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+      const r = el.getBoundingClientRect();
+      if (r.width > 20 && r.height > 20) {
+        setViewport({ width: Math.floor(r.width), height: Math.floor(r.height) });
       }
     };
     update();
@@ -54,206 +128,302 @@ export function PatchCanvas({
     return () => ro.disconnect();
   }, []);
 
-  const imgW = sourceImage?.naturalWidth || sourceImage?.width || 1024;
-  const imgH = sourceImage?.naturalHeight || sourceImage?.height || 1024;
+  // Auto-fit when source image loads
+  useEffect(() => {
+    if (imgW > 0 && imgH > 0) fitToView();
+  }, [imgW, imgH, fitToView]);
 
-  const fit = useMemo(() => {
-    const pad = 28;
-    const availW = Math.max(120, box.width - pad * 2);
-    const availH = Math.max(120, box.height - pad * 2);
-    const scale = Math.min(availW / imgW, availH / imgH);
-    return {
-      scale,
-      x: (box.width - imgW * scale) / 2,
-      y: (box.height - imgH * scale) / 2,
+  // Spacebar temporary pan
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        setSpacePan(true);
+      }
     };
-  }, [box.height, box.width, imgH, imgW]);
+    const up = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePan(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+    };
+  }, []);
+
+  // Render viewport canvas
+  const redraw = useCallback(() => {
+    const canvas = viewCanvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.floor(viewport.width * dpr);
+    const targetH = Math.floor(viewport.height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, viewport.width, viewport.height);
+
+    if (sourceImage && imgW > 0 && imgH > 0) {
+      ctx.save();
+      ctx.translate(cam.x, cam.y);
+      ctx.scale(cam.scale, cam.scale);
+
+      // Subtle frame shadow / border around image
+      ctx.fillStyle = '#090b0f';
+      ctx.fillRect(0, 0, imgW, imgH);
+
+      if (viewMode === 'patched' && previewCanvas) {
+        ctx.drawImage(previewCanvas, 0, 0, imgW, imgH);
+      } else {
+        ctx.drawImage(sourceImage, 0, 0, imgW, imgH);
+      }
+
+      // Draw translucent ComfyUI-style mask tint overlay in 'mask' view
+      if (viewMode === 'mask' && maskCanvas) {
+        if (!tintBufferRef.current) {
+          tintBufferRef.current = document.createElement('canvas');
+        }
+        const buf = tintBufferRef.current;
+        if (buf.width !== imgW || buf.height !== imgH) {
+          buf.width = imgW;
+          buf.height = imgH;
+        }
+        const bctx = buf.getContext('2d');
+        if (bctx) {
+          const [r, g, b] = MASK_TINT_RGB[maskTint];
+          bctx.clearRect(0, 0, imgW, imgH);
+          bctx.fillStyle = `rgb(${r},${g},${b})`;
+          bctx.fillRect(0, 0, imgW, imgH);
+          bctx.globalCompositeOperation = invertMask ? 'destination-out' : 'destination-in';
+          bctx.drawImage(maskCanvas, 0, 0, imgW, imgH);
+          bctx.globalCompositeOperation = 'source-over';
+
+          ctx.save();
+          ctx.globalAlpha = maskOpacity;
+          ctx.drawImage(buf, 0, 0, imgW, imgH);
+          ctx.restore();
+        }
+      }
+
+      // Active lasso preview path
+      if (lassoPtsRef.current.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 1.75 / cam.scale;
+        ctx.setLineDash([6 / cam.scale, 4 / cam.scale]);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(lassoPtsRef.current[0].x, lassoPtsRef.current[0].y);
+        for (let i = 1; i < lassoPtsRef.current.length; i++) {
+          ctx.lineTo(lassoPtsRef.current[i].x, lassoPtsRef.current[i].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Crisp 1px image border
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1 / cam.scale;
+      ctx.strokeRect(0, 0, imgW, imgH);
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }, [cam.scale, cam.x, cam.y, imgH, imgW, invertMask, maskCanvas, maskOpacity, maskTint, previewCanvas, sourceImage, viewMode, viewport.height, viewport.width]);
 
   useEffect(() => {
-    const tr = transformerRef.current;
-    if (!tr) return;
-    const node = selectedId && tool === 'select' ? shapeRefs.current.get(selectedId) : null;
-    tr.nodes(node ? [node] : []);
-    tr.getLayer()?.batchDraw();
-  }, [selectedId, shapes, tool]);
+    redraw();
+  }, [redraw, maskVersion, lassoTick]);
 
-  function toImageCoords(stage: Konva.Stage | null): { x: number; y: number } | null {
-    if (!stage) return null;
-    const ptr = stage.getPointerPosition();
-    if (!ptr) return null;
+  function clientToImage(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = hostRef.current?.getBoundingClientRect();
+    const lx = clientX - (rect?.left ?? 0);
+    const ly = clientY - (rect?.top ?? 0);
     return {
-      x: Math.max(0, Math.min(imgW, (ptr.x - fit.x) / fit.scale)),
-      y: Math.max(0, Math.min(imgH, (ptr.y - fit.y) / fit.scale)),
+      x: (lx - cam.x) / cam.scale,
+      y: (ly - cam.y) / cam.scale,
     };
   }
 
-  function handlePointerDown(e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) {
-    const stage = e.target.getStage();
-    if (tool === 'select') {
-      if (e.target === stage || e.target.name() === 'bg-image') {
-        onSelectShape(null);
+  function handlePointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
+    if (!sourceImage || !maskCanvas) return;
+    const rect = hostRef.current?.getBoundingClientRect();
+    const lx = e.clientX - (rect?.left ?? 0);
+    const ly = e.clientY - (rect?.top ?? 0);
+    setCursor({ x: lx, y: ly, visible: true });
+
+    const isPan = tool === 'pan' || spacePan || e.button === 1;
+    if (isPan) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panningRef.current = true;
+      panStartRef.current = { x: e.clientX, y: e.clientY, camX: cam.x, camY: cam.y };
+      return;
+    }
+
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = clientToImage(e.clientX, e.clientY);
+
+    if (tool === 'lasso') {
+      drawingRef.current = true;
+      lassoPtsRef.current = [pt];
+      setLassoTick((t) => t + 1);
+      return;
+    }
+
+    onMaskStrokeStart();
+    drawingRef.current = true;
+    lastImgPtRef.current = pt;
+    const mctx = maskCanvas.getContext('2d');
+    if (mctx) {
+      paintBrushSegment(
+        mctx,
+        pt.x,
+        pt.y,
+        pt.x,
+        pt.y,
+        brushSize,
+        brushHardness,
+        tool === 'eraser' || e.altKey,
+      );
+      onMaskChange();
+      redraw();
+    }
+  }
+
+  function handlePointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
+    const rect = hostRef.current?.getBoundingClientRect();
+    const lx = e.clientX - (rect?.left ?? 0);
+    const ly = e.clientY - (rect?.top ?? 0);
+    setCursor({ x: lx, y: ly, visible: true });
+
+    if (panningRef.current && panStartRef.current) {
+      const dx = e.clientX - panStartRef.current.x;
+      const dy = e.clientY - panStartRef.current.y;
+      setCam((prev) => ({
+        ...prev,
+        x: panStartRef.current!.camX + dx,
+        y: panStartRef.current!.camY + dy,
+      }));
+      return;
+    }
+
+    if (!drawingRef.current || !maskCanvas) return;
+    const pt = clientToImage(e.clientX, e.clientY);
+
+    if (tool === 'lasso') {
+      const prev = lassoPtsRef.current[lassoPtsRef.current.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 3 / cam.scale) {
+        lassoPtsRef.current.push(pt);
+        setLassoTick((t) => t + 1);
       }
       return;
     }
-    const pt = toImageCoords(stage);
-    if (!pt) return;
-    drawOrigin.current = pt;
-    setDraft({
-      id: `shape-${Date.now()}`,
-      type: tool === 'ellipse' ? 'ellipse' : 'rect',
-      x: pt.x,
-      y: pt.y,
-      width: 0,
-      height: 0,
-      subtract: subtractMode,
+
+    const mctx = maskCanvas.getContext('2d');
+    const last = lastImgPtRef.current ?? pt;
+    if (mctx) {
+      paintBrushSegment(
+        mctx,
+        last.x,
+        last.y,
+        pt.x,
+        pt.y,
+        brushSize,
+        brushHardness,
+        tool === 'eraser' || e.altKey,
+      );
+      lastImgPtRef.current = pt;
+      onMaskChange();
+      redraw();
+    }
+  }
+
+  function handlePointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
+    if (panningRef.current) {
+      panningRef.current = false;
+      panStartRef.current = null;
+      return;
+    }
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    lastImgPtRef.current = null;
+
+    if (tool === 'lasso' && maskCanvas && lassoPtsRef.current.length >= 3) {
+      onMaskStrokeStart();
+      const mctx = maskCanvas.getContext('2d');
+      if (mctx) {
+        fillLassoPolygon(mctx, lassoPtsRef.current, e.altKey);
+        onMaskChange();
+      }
+      lassoPtsRef.current = [];
+      setLassoTick((t) => t + 1);
+      redraw();
+    } else {
+      lassoPtsRef.current = [];
+    }
+  }
+
+  function handleWheel(e: ReactWheelEvent<HTMLCanvasElement>) {
+    e.preventDefault();
+    const rect = hostRef.current?.getBoundingClientRect();
+    const lx = e.clientX - (rect?.left ?? 0);
+    const ly = e.clientY - (rect?.top ?? 0);
+    const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+    setCam((prev) => {
+      const nextScale = Math.max(0.1, Math.min(8, prev.scale * factor));
+      const nx = lx - ((lx - prev.x) / prev.scale) * nextScale;
+      const ny = ly - ((ly - prev.y) / prev.scale) * nextScale;
+      onZoomChange(Math.round(nextScale * 100));
+      return { x: nx, y: ny, scale: nextScale };
     });
   }
 
-  function handlePointerMove(e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) {
-    if (!drawOrigin.current || !draft) return;
-    const pt = toImageCoords(e.target.getStage());
-    if (!pt) return;
-    const x = Math.min(drawOrigin.current.x, pt.x);
-    const y = Math.min(drawOrigin.current.y, pt.y);
-    const width = Math.abs(pt.x - drawOrigin.current.x);
-    const height = Math.abs(pt.y - drawOrigin.current.y);
-    setDraft({ ...draft, x, y, width, height });
-  }
-
-  function handlePointerUp() {
-    if (!drawOrigin.current || !draft) return;
-    drawOrigin.current = null;
-    if (draft.width >= 6 && draft.height >= 6) {
-      onAddShape(draft);
-      onSelectShape(draft.id);
-      onToolChange('select');
-    }
-    setDraft(null);
-  }
-
-  const displayImage: CanvasImageSource | undefined =
-    showPatched && previewCanvas ? previewCanvas : (sourceImage ?? undefined);
-
-  const allShapes = draft ? [...shapes, draft] : shapes;
+  const showBrushRing =
+    cursor.visible &&
+    !spacePan &&
+    (tool === 'brush' || tool === 'eraser') &&
+    viewMode === 'mask';
+  const cursorDiameter = Math.max(6, brushSize * cam.scale);
 
   return (
     <div
       ref={hostRef}
-      className={`ark-patch-canvas-host tool-${tool}`}
+      className={`ark-patch-stage ${spacePan || tool === 'pan' ? 'is-pan' : `tool-${tool}`}`}
       aria-label="Patch Studio selection canvas"
+      onPointerLeave={() => setCursor((c) => ({ ...c, visible: false }))}
     >
-      <Stage
-        width={box.width}
-        height={box.height}
-        onMouseDown={handlePointerDown}
-        onMouseMove={handlePointerMove}
-        onMouseUp={handlePointerUp}
-        onTouchStart={handlePointerDown}
-        onTouchMove={handlePointerMove}
-        onTouchEnd={handlePointerUp}
-      >
-        <Layer>
-          <Group x={fit.x} y={fit.y} scaleX={fit.scale} scaleY={fit.scale}>
-            {displayImage && (
-              <KonvaImage name="bg-image" image={displayImage} width={imgW} height={imgH} />
-            )}
-
-            {showMaskOverlay && !showPatched && allShapes.map((shape) => {
-              const stroke = shape.subtract ? '#f87171' : '#a78bfa';
-              const fill = shape.subtract ? 'rgba(248, 113, 113, 0.24)' : 'rgba(139, 92, 246, 0.24)';
-              const common = {
-                key: shape.id,
-                draggable: tool === 'select',
-                stroke,
-                strokeWidth: 2 / fit.scale,
-                dash: shape.subtract ? [8 / fit.scale, 5 / fit.scale] : undefined,
-                fill,
-                onClick: () => {
-                  if (tool === 'select') onSelectShape(shape.id);
-                },
-                onTap: () => {
-                  if (tool === 'select') onSelectShape(shape.id);
-                },
-                ref: (node: Konva.Node | null) => {
-                  if (node) shapeRefs.current.set(shape.id, node);
-                  else shapeRefs.current.delete(shape.id);
-                },
-              };
-
-              if (shape.type === 'ellipse') {
-                return (
-                  <Ellipse
-                    {...common}
-                    x={shape.x + shape.width / 2}
-                    y={shape.y + shape.height / 2}
-                    radiusX={Math.max(1, shape.width / 2)}
-                    radiusY={Math.max(1, shape.height / 2)}
-                    onDragEnd={(ev) => {
-                      onUpdateShape(shape.id, {
-                        x: ev.target.x() - shape.width / 2,
-                        y: ev.target.y() - shape.height / 2,
-                      });
-                    }}
-                    onTransformEnd={(ev) => {
-                      const node = ev.target as Konva.Ellipse;
-                      const sx = node.scaleX();
-                      const sy = node.scaleY();
-                      const nextW = Math.max(8, shape.width * sx);
-                      const nextH = Math.max(8, shape.height * sy);
-                      node.scaleX(1);
-                      node.scaleY(1);
-                      onUpdateShape(shape.id, {
-                        x: node.x() - nextW / 2,
-                        y: node.y() - nextH / 2,
-                        width: nextW,
-                        height: nextH,
-                      });
-                    }}
-                  />
-                );
-              }
-
-              return (
-                <Rect
-                  {...common}
-                  x={shape.x}
-                  y={shape.y}
-                  width={Math.max(1, shape.width)}
-                  height={Math.max(1, shape.height)}
-                  onDragEnd={(ev) => {
-                    onUpdateShape(shape.id, { x: ev.target.x(), y: ev.target.y() });
-                  }}
-                  onTransformEnd={(ev) => {
-                    const node = ev.target as Konva.Rect;
-                    const sx = node.scaleX();
-                    const sy = node.scaleY();
-                    const nextW = Math.max(8, node.width() * sx);
-                    const nextH = Math.max(8, node.height() * sy);
-                    node.scaleX(1);
-                    node.scaleY(1);
-                    onUpdateShape(shape.id, {
-                      x: node.x(),
-                      y: node.y(),
-                      width: nextW,
-                      height: nextH,
-                    });
-                  }}
-                />
-              );
-            })}
-          </Group>
-
-          <Transformer
-            ref={transformerRef}
-            rotateEnabled={false}
-            borderStroke="#c4b5fd"
-            anchorStroke="#8b5cf6"
-            anchorFill="#f5f2eb"
-            anchorSize={8}
-            keepRatio={false}
-          />
-        </Layer>
-      </Stage>
+      <canvas
+        ref={viewCanvasRef}
+        className="ark-patch-viewport"
+        style={{ width: viewport.width, height: viewport.height }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+      {showBrushRing && (
+        <div
+          className={`ark-patch-brush-cursor ${tool === 'eraser' ? 'is-eraser' : ''}`}
+          style={{
+            width: cursorDiameter,
+            height: cursorDiameter,
+            transform: `translate(${cursor.x - cursorDiameter / 2}px, ${cursor.y - cursorDiameter / 2}px)`,
+          }}
+        />
+      )}
     </div>
   );
 }

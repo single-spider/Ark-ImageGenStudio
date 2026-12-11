@@ -1,20 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, Circle, Copy, Download, Eye, EyeOff, Layers, MousePointer2,
-  RotateCcw, Save, Square, Trash2, X,
+  Brush, Check, ClipboardPaste, Copy, Download, Eraser, FlipHorizontal2,
+  Hand, Lasso, Maximize2, Minus, Plus, Redo2, RotateCcw, Save, Trash2, Undo2, X,
 } from 'lucide-react';
 import { useCanvasImage } from '../canvas/useCanvasImage';
-import { writeClipboardPng, pastedImages } from '../../lib/clipboard-images';
-import { usePatchStudio, type PatchTool } from '../../lib/patch-studio';
+import { pastedImages, readClipboardImage, writeClipboardPng } from '../../lib/clipboard-images';
+import { usePatchStudio, type MaskTint, type PatchTool } from '../../lib/patch-studio';
 import type { StudioAsset } from '../../types/studio';
-import { PatchCanvas } from './PatchCanvas';
+import { PatchCanvas, type PatchCanvasHandle, type PatchViewMode } from './PatchCanvas';
 import { PatchCompatibility } from './PatchCompatibility';
 import { PatchReferenceSlot } from './PatchReferenceSlot';
 import { PatchSlot } from './PatchSlot';
 import {
-  buildPatchMask,
   canvasToPngBlob,
   compositePatch,
+  finalizeMask,
+  maskHasPixels,
+  renderBlackWhiteMask,
   renderMaskedSource,
 } from './patch-raster';
 import './PatchStudio.css';
@@ -25,20 +27,28 @@ interface PatchStudioProps {
   onToast: (message: string, detail?: string) => void;
 }
 
+const MAX_UNDO = 25;
+
 export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps) {
   const {
     open, session, close, setReferenceAsset, setPatchAsset, setPatchDataUrl,
-    setShapes, addShape, updateShape, removeShape, setInvertMask, setFeather,
-    setFitMode, setTransform, setStatus, resetPatchPlacement,
+    setInvertMask, setFeather, setBrush, setFitMode, setTransform, setStatus,
+    resetPatchPlacement,
   } = usePatchStudio();
 
-  const [tool, setTool] = useState<PatchTool>('rect');
-  const [subtractMode, setSubtractMode] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showMaskOverlay, setShowMaskOverlay] = useState(true);
-  const [showPatched, setShowPatched] = useState(false);
+  const [tool, setTool] = useState<PatchTool>('brush');
+  const [rightTab, setRightTab] = useState<'mask' | 'patch'>('mask');
+  const [viewMode, setViewMode] = useState<PatchViewMode>('mask');
+  const [zoomPct, setZoomPct] = useState(100);
+  const [maskVersion, setMaskVersion] = useState(0);
   const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const canvasHandleRef = useRef<PatchCanvasHandle | null>(null);
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const undoStackRef = useRef<ImageData[]>([]);
+  const redoStackRef = useRef<ImageData[]>([]);
+  const [historyMeta, setHistoryMeta] = useState({ undo: 0, redo: 0 });
 
   const sourceAsset = useMemo(
     () => assets.find((a) => a.id === session?.sourceAssetId) ?? null,
@@ -63,44 +73,88 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
   const patchW = patchLoad.image?.naturalWidth || patchLoad.image?.width || 0;
   const patchH = patchLoad.image?.naturalHeight || patchLoad.image?.height || 0;
 
+  // Initialize / reset offscreen mask canvas whenever source image changes
+  useEffect(() => {
+    if (!open || !sourceW || !sourceH) return;
+    const c = document.createElement('canvas');
+    c.width = sourceW;
+    c.height = sourceH;
+    maskCanvasRef.current = c;
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    setHistoryMeta({ undo: 0, redo: 0 });
+    setMaskVersion((v) => v + 1);
+    setViewMode('mask');
+  }, [open, sourceAsset?.id, sourceW, sourceH]);
+
+  const pushUndoSnapshot = useCallback(() => {
+    const mc = maskCanvasRef.current;
+    const ctx = mc?.getContext('2d');
+    if (!mc || !ctx) return;
+    const snap = ctx.getImageData(0, 0, mc.width, mc.height);
+    undoStackRef.current = [...undoStackRef.current.slice(-(MAX_UNDO - 1)), snap];
+    redoStackRef.current = [];
+    setHistoryMeta({ undo: undoStackRef.current.length, redo: 0 });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const mc = maskCanvasRef.current;
+    const ctx = mc?.getContext('2d');
+    if (!mc || !ctx || undoStackRef.current.length === 0) return;
+    const current = ctx.getImageData(0, 0, mc.width, mc.height);
+    const prev = undoStackRef.current.pop()!;
+    redoStackRef.current.push(current);
+    ctx.putImageData(prev, 0, 0);
+    setHistoryMeta({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+    setMaskVersion((v) => v + 1);
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const mc = maskCanvasRef.current;
+    const ctx = mc?.getContext('2d');
+    if (!mc || !ctx || redoStackRef.current.length === 0) return;
+    const current = ctx.getImageData(0, 0, mc.width, mc.height);
+    const next = redoStackRef.current.pop()!;
+    undoStackRef.current.push(current);
+    ctx.putImageData(next, 0, 0);
+    setHistoryMeta({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
+    setMaskVersion((v) => v + 1);
+  }, []);
+
+  const handleClearMask = useCallback(() => {
+    const mc = maskCanvasRef.current;
+    const ctx = mc?.getContext('2d');
+    if (!mc || !ctx) return;
+    pushUndoSnapshot();
+    ctx.clearRect(0, 0, mc.width, mc.height);
+    setMaskVersion((v) => v + 1);
+  }, [pushUndoSnapshot]);
+
   // Rebuild live composite preview whenever patch, mask, or placement changes
   useEffect(() => {
-    if (!open || !session || !sourceLoad.image || !patchLoad.image) {
+    const mc = maskCanvasRef.current;
+    if (!open || !session || !sourceLoad.image || !patchLoad.image || !mc) {
       setPreviewCanvas(null);
       return;
     }
-    let cancelled = false;
-    void (async () => {
-      const mask = await buildPatchMask(
-        sourceW,
-        sourceH,
-        session.shapes,
-        session.invertMask,
-        session.feather,
-      );
-      if (cancelled) return;
-      const composited = await compositePatch(sourceLoad.image!, patchLoad.image!, mask, {
-        fitMode: session.fitMode,
-        offsetX: session.offsetX,
-        offsetY: session.offsetY,
-        scale: session.scale,
-        opacity: session.opacity,
-      });
-      if (!cancelled) setPreviewCanvas(composited);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    const finalMask = finalizeMask(mc, session.invertMask, session.feather);
+    const composited = compositePatch(sourceLoad.image, patchLoad.image, finalMask, {
+      fitMode: session.fitMode,
+      offsetX: session.offsetX,
+      offsetY: session.offsetY,
+      scale: session.scale,
+      opacity: session.opacity,
+    });
+    setPreviewCanvas(composited);
   }, [
     open,
     session,
     sourceLoad.image,
     patchLoad.image,
-    sourceW,
-    sourceH,
+    maskVersion,
   ]);
 
-  // Keyboard shortcuts while Patch Studio is open
+  // Keyboard shortcuts (ComfyUI / Photoshop conventions)
   useEffect(() => {
     if (!open || !session) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -113,11 +167,26 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         event.preventDefault();
-        removeShape(selectedId);
-        setSelectedId(null);
+        handleUndo();
+        return;
       }
+      if ((mod && event.key.toLowerCase() === 'y') || (mod && event.shiftKey && event.key.toLowerCase() === 'z')) {
+        event.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (mod) return;
+      const k = event.key.toLowerCase();
+      if (k === 'b') setTool('brush');
+      else if (k === 'e') setTool('eraser');
+      else if (k === 'l') setTool('lasso');
+      else if (k === 'h') setTool('pan');
+      else if (k === 'i') setInvertMask(!session.invertMask);
+      else if (event.key === '[') setBrush({ brushSize: Math.max(4, session.brushSize - 8) });
+      else if (event.key === ']') setBrush({ brushSize: Math.min(256, session.brushSize + 8) });
     };
     const onWindowPaste = (event: ClipboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -128,6 +197,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
         const reader = new FileReader();
         reader.onload = () => {
           setPatchDataUrl(String(reader.result));
+          setRightTab('patch');
+          setViewMode('patched');
           onToast('Patch pasted from clipboard', files[0].name);
         };
         reader.readAsDataURL(files[0]);
@@ -139,21 +210,27 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onWindowPaste);
     };
-  }, [close, onToast, open, removeShape, selectedId, session, setPatchDataUrl]);
+  }, [close, handleRedo, handleUndo, onToast, open, session, setBrush, setInvertMask, setPatchDataUrl]);
 
   if (!open || !session || !sourceAsset) return null;
 
+  function buildExportMask(): HTMLCanvasElement | null {
+    const mc = maskCanvasRef.current;
+    if (!mc || !session) return null;
+    if (!maskHasPixels(mc) && !session.invertMask) {
+      // If user hasn't painted yet, warn instead of silently copying pure black
+      onToast('Paint a mask first', 'Use Brush (B) or Lasso (L) on the canvas.');
+      return null;
+    }
+    return finalizeMask(mc, session.invertMask, session.feather);
+  }
+
   async function copyMasked(mode: 'blackout' | 'transparent') {
-    if (!sourceLoad.image || !session) return;
+    if (!sourceLoad.image) return;
+    const mask = buildExportMask();
+    if (!mask) return;
     try {
-      const mask = await buildPatchMask(
-        sourceW,
-        sourceH,
-        session.shapes,
-        session.invertMask,
-        session.feather,
-      );
-      const masked = await renderMaskedSource(sourceLoad.image, mask, mode);
+      const masked = renderMaskedSource(sourceLoad.image, mask, mode);
       const blob = await canvasToPngBlob(masked);
       await writeClipboardPng(blob);
       onToast(
@@ -165,55 +242,68 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
     }
   }
 
-  async function exportMaskedPng() {
-    if (!sourceLoad.image || !session || !sourceAsset) return;
+  async function exportMaskPng(kind: 'masked' | 'bw') {
+    if (!sourceLoad.image || !sourceAsset) return;
+    const mask = buildExportMask();
+    if (!mask) return;
     try {
-      const mask = await buildPatchMask(
-        sourceW,
-        sourceH,
-        session.shapes,
-        session.invertMask,
-        session.feather,
-      );
-      const masked = await renderMaskedSource(sourceLoad.image, mask, 'blackout');
-      const blob = await canvasToPngBlob(masked);
+      const canvas = kind === 'bw'
+        ? renderBlackWhiteMask(mask)
+        : renderMaskedSource(sourceLoad.image, mask, 'blackout');
+      const blob = await canvasToPngBlob(canvas);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${sourceAsset.id}_masked.png`;
+      a.download = `${sourceAsset.id}_${kind === 'bw' ? 'mask' : 'masked'}.png`;
       a.click();
       URL.revokeObjectURL(url);
-      onToast('Masked PNG exported');
+      onToast(kind === 'bw' ? 'Mask PNG exported' : 'Masked image exported');
     } catch (err) {
       onToast('Export failed', String(err));
     }
   }
 
+  async function quickPastePatch() {
+    try {
+      const file = await readClipboardImage();
+      if (!file) {
+        onToast('Clipboard contains no image', 'Copy an image or press Ctrl+V.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setPatchDataUrl(String(reader.result));
+        setRightTab('patch');
+        setViewMode('patched');
+        onToast('Patch pasted', file.name);
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      onToast('Clipboard read blocked', 'Press Ctrl+V anywhere in Patch Studio or import a file.');
+    }
+  }
+
   function handleApplyPatch() {
     if (!patchLoad.image) {
-      onToast('No replacement patch loaded', 'Paste or import a patch image first.');
+      setRightTab('patch');
+      onToast('No replacement patch loaded', 'Paste (Ctrl+V) or import a patch image first.');
       return;
     }
     setStatus('patched');
-    setShowPatched(true);
+    setViewMode('patched');
     onToast('Patch preview applied');
   }
 
   async function handleSaveVariant() {
-    if (!sourceLoad.image || !patchLoad.image || !session || !sourceAsset) {
+    const mc = maskCanvasRef.current;
+    if (!sourceLoad.image || !patchLoad.image || !session || !sourceAsset || !mc) {
       onToast('Load a replacement patch first');
       return;
     }
     setSaving(true);
     try {
-      const mask = await buildPatchMask(
-        sourceW,
-        sourceH,
-        session.shapes,
-        session.invertMask,
-        session.feather,
-      );
-      const result = await compositePatch(sourceLoad.image, patchLoad.image, mask, {
+      const mask = finalizeMask(mc, session.invertMask, session.feather);
+      const result = compositePatch(sourceLoad.image, patchLoad.image, mask, {
         fitMode: session.fitMode,
         offsetX: session.offsetX,
         offsetY: session.offsetY,
@@ -245,246 +335,395 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       <div className="ark-patch-shell">
         <header className="ark-patch-header">
           <div className="ark-patch-title">
-            <span className="section-kicker">PATCH STUDIO</span>
+            <span className="ark-patch-kicker">PATCH STUDIO</span>
             <h2>{sourceAsset.title}</h2>
             {sourceW > 0 && <span className="ark-patch-dims">{sourceW}×{sourceH}</span>}
           </div>
 
+          <div className="ark-patch-view-pill" role="tablist" aria-label="Canvas preview mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'mask'}
+              className={viewMode === 'mask' ? 'is-active' : ''}
+              onClick={() => setViewMode('mask')}
+            >
+              Mask
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'original'}
+              className={viewMode === 'original' ? 'is-active' : ''}
+              onClick={() => setViewMode('original')}
+            >
+              Original
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'patched'}
+              className={viewMode === 'patched' ? 'is-active' : ''}
+              disabled={!previewCanvas}
+              onClick={() => setViewMode('patched')}
+            >
+              Patched
+            </button>
+          </div>
+
           <div className="ark-patch-header-actions">
-            {previewCanvas && (
-              <button
-                type="button"
-                className={showPatched ? 'is-active' : ''}
-                onClick={() => setShowPatched((v) => !v)}
-              >
-                <Layers size={14} /> {showPatched ? 'Showing Patched' : 'Showing Original'}
+            <div className="ark-patch-zoom-group">
+              <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => canvasHandleRef.current?.zoomBy(0.82)}>
+                <Minus size={14} />
               </button>
-            )}
-            <button type="button" onClick={close} aria-label="Close Patch Studio">
+              <button type="button" className="ark-patch-zoom-readout" title="Reset to 100%" onClick={() => canvasHandleRef.current?.zoomTo(1)}>
+                {zoomPct}%
+              </button>
+              <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => canvasHandleRef.current?.zoomBy(1.22)}>
+                <Plus size={14} />
+              </button>
+              <button type="button" title="Fit image" aria-label="Fit image" onClick={() => canvasHandleRef.current?.fit()}>
+                <Maximize2 size={13} />
+              </button>
+            </div>
+            <button type="button" className="ark-patch-close-btn" onClick={close} aria-label="Close Patch Studio">
               <X size={16} />
             </button>
           </div>
         </header>
 
-        <div className="ark-patch-body">
-          <div className="ark-patch-left">
-            <div className="ark-patch-toolbar" role="toolbar" aria-label="Mask selection tools">
-              <button
-                type="button"
-                className={tool === 'select' ? 'is-active' : ''}
-                onClick={() => setTool('select')}
-                title="Select / move / resize shape"
-              >
-                <MousePointer2 size={14} /> Select
-              </button>
-              <button
-                type="button"
-                className={tool === 'rect' ? 'is-active' : ''}
-                onClick={() => setTool('rect')}
-                title="Draw rectangle mask"
-              >
-                <Square size={14} /> Rectangle
-              </button>
-              <button
-                type="button"
-                className={tool === 'ellipse' ? 'is-active' : ''}
-                onClick={() => setTool('ellipse')}
-                title="Draw ellipse mask"
-              >
-                <Circle size={14} /> Ellipse
-              </button>
+        <div className="ark-patch-workspace">
+          {/* ComfyUI MaskEditor-style slim left tool rail */}
+          <nav className="ark-patch-rail" aria-label="Mask painting tools">
+            <button
+              type="button"
+              className={tool === 'brush' ? 'is-active' : ''}
+              title="Brush (B) — paint mask · Alt to erase"
+              aria-label="Mask brush"
+              onClick={() => { setTool('brush'); setViewMode('mask'); }}
+            >
+              <Brush size={17} />
+            </button>
+            <button
+              type="button"
+              className={tool === 'eraser' ? 'is-active' : ''}
+              title="Eraser (E) — erase mask"
+              aria-label="Mask eraser"
+              onClick={() => { setTool('eraser'); setViewMode('mask'); }}
+            >
+              <Eraser size={17} />
+            </button>
+            <button
+              type="button"
+              className={tool === 'lasso' ? 'is-active' : ''}
+              title="Lasso fill (L) — trace & release to fill · Alt to erase"
+              aria-label="Lasso fill"
+              onClick={() => { setTool('lasso'); setViewMode('mask'); }}
+            >
+              <Lasso size={17} />
+            </button>
+            <button
+              type="button"
+              className={tool === 'pan' ? 'is-active' : ''}
+              title="Pan (H or hold Space)"
+              aria-label="Pan canvas"
+              onClick={() => setTool('pan')}
+            >
+              <Hand size={17} />
+            </button>
 
-              <span className="ark-patch-sep" />
+            <span className="ark-patch-rail-sep" />
 
+            <button
+              type="button"
+              className={session.invertMask ? 'is-active' : ''}
+              title="Invert mask (I)"
+              aria-label="Invert mask"
+              aria-pressed={session.invertMask}
+              onClick={() => setInvertMask(!session.invertMask)}
+            >
+              <FlipHorizontal2 size={17} />
+            </button>
+            <button
+              type="button"
+              title="Undo (Ctrl+Z)"
+              aria-label="Undo mask stroke"
+              disabled={historyMeta.undo === 0}
+              onClick={handleUndo}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              type="button"
+              title="Redo (Ctrl+Y)"
+              aria-label="Redo mask stroke"
+              disabled={historyMeta.redo === 0}
+              onClick={handleRedo}
+            >
+              <Redo2 size={17} />
+            </button>
+            <button
+              type="button"
+              className="danger"
+              title="Clear mask"
+              aria-label="Clear mask"
+              onClick={handleClearMask}
+            >
+              <Trash2 size={17} />
+            </button>
+          </nav>
+
+          {/* Center painting & preview stage */}
+          <PatchCanvas
+            sourceImage={sourceLoad.image}
+            maskCanvas={maskCanvasRef.current}
+            maskVersion={maskVersion}
+            previewCanvas={previewCanvas}
+            viewMode={viewMode}
+            tool={tool}
+            brushSize={session.brushSize}
+            brushHardness={session.brushHardness}
+            maskOpacity={session.maskOpacity}
+            maskTint={session.maskTint}
+            invertMask={session.invertMask}
+            onMaskStrokeStart={pushUndoSnapshot}
+            onMaskChange={() => setMaskVersion((v) => v + 1)}
+            onZoomChange={setZoomPct}
+            canvasRef={canvasHandleRef}
+          />
+
+          {/* Compact tabbed inspector — no overflowing clipped panels */}
+          <aside className="ark-patch-inspector">
+            <div className="ark-patch-inspector-tabs" role="tablist">
               <button
                 type="button"
-                className={subtractMode ? 'is-warn' : ''}
-                onClick={() => setSubtractMode((v) => !v)}
-                aria-pressed={subtractMode}
-                title="Subtract new shapes from mask"
+                role="tab"
+                aria-selected={rightTab === 'mask'}
+                className={rightTab === 'mask' ? 'is-active' : ''}
+                onClick={() => setRightTab('mask')}
               >
-                {subtractMode ? '− Subtract' : '+ Add'}
+                Mask &amp; Brush
               </button>
               <button
                 type="button"
-                className={session.invertMask ? 'is-active' : ''}
-                onClick={() => setInvertMask(!session.invertMask)}
-                aria-pressed={session.invertMask}
+                role="tab"
+                aria-selected={rightTab === 'patch'}
+                className={rightTab === 'patch' ? 'is-active' : ''}
+                onClick={() => setRightTab('patch')}
               >
-                Invert mask
+                Patch{patchSrc ? ' ●' : ''}
               </button>
-              <label className="ark-patch-feather">
-                <span>Feather {session.feather}px</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={64}
-                  value={session.feather}
-                  onChange={(e) => setFeather(Number(e.target.value))}
-                />
-              </label>
-
-              <span className="ark-patch-sep" />
-
-              <button
-                type="button"
-                onClick={() => setShowMaskOverlay((v) => !v)}
-                aria-pressed={showMaskOverlay}
-                title="Toggle mask overlay"
-              >
-                {showMaskOverlay ? <Eye size={14} /> : <EyeOff size={14} />} Overlay
-              </button>
-              {selectedId && (
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={() => {
-                    removeShape(selectedId);
-                    setSelectedId(null);
-                  }}
-                >
-                  <Trash2 size={14} /> Delete
-                </button>
-              )}
-              {session.shapes.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShapes([]);
-                    setSelectedId(null);
-                  }}
-                >
-                  Clear shapes
-                </button>
-              )}
             </div>
 
-            <PatchCanvas
-              sourceImage={sourceLoad.image}
-              previewCanvas={previewCanvas}
-              showPatched={showPatched}
-              showMaskOverlay={showMaskOverlay}
-              tool={tool}
-              subtractMode={subtractMode}
-              shapes={session.shapes}
-              selectedId={selectedId}
-              onSelectShape={setSelectedId}
-              onAddShape={addShape}
-              onUpdateShape={updateShape}
-              onToolChange={setTool}
-            />
-          </div>
+            <div className="ark-patch-inspector-body">
+              {rightTab === 'mask' ? (
+                <>
+                  <div className="ark-patch-card">
+                    <div className="ark-patch-card-head">
+                      <strong>Brush &amp; Mask</strong>
+                      <span className="ark-patch-hint">[ / ] size · Space pan</span>
+                    </div>
 
-          <aside className="ark-patch-right">
-            <PatchSlot
-              patchSrc={patchSrc}
-              patchWidth={patchW}
-              patchHeight={patchH}
-              assets={assets}
-              onLoadDataUrl={(url) => {
-                setPatchDataUrl(url);
-                setShowPatched(true);
-              }}
-              onSelectAsset={(id) => {
-                setPatchAsset(id);
-                setShowPatched(true);
-              }}
-              onClear={() => {
-                setPatchDataUrl(undefined);
-                setShowPatched(false);
-              }}
-              onToast={onToast}
-            />
+                    <div className="ark-patch-sliders">
+                      <label>
+                        <span><b>Brush size</b><em>{session.brushSize} px</em></span>
+                        <input
+                          type="range"
+                          min={4}
+                          max={256}
+                          value={session.brushSize}
+                          onChange={(e) => setBrush({ brushSize: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Hardness</b><em>{session.brushHardness}%</em></span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={session.brushHardness}
+                          onChange={(e) => setBrush({ brushHardness: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Edge feather</b><em>{session.feather} px</em></span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={64}
+                          value={session.feather}
+                          onChange={(e) => setFeather(Number(e.target.value))}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Overlay opacity</b><em>{Math.round(session.maskOpacity * 100)}%</em></span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={0.95}
+                          step={0.05}
+                          value={session.maskOpacity}
+                          onChange={(e) => setBrush({ maskOpacity: Number(e.target.value) })}
+                        />
+                      </label>
+                    </div>
 
-            <PatchCompatibility
-              sourceWidth={sourceW}
-              sourceHeight={sourceH}
-              patchWidth={patchW}
-              patchHeight={patchH}
-              fitMode={session.fitMode}
-              onApplyRecommendedFit={(mode) => setFitMode(mode)}
-            />
+                    <div className="ark-patch-tint-row">
+                      <span>Mask tint</span>
+                      <div className="ark-patch-tints">
+                        {(['red', 'purple', 'cyan', 'black'] as MaskTint[]).map((tint) => (
+                          <button
+                            key={tint}
+                            type="button"
+                            className={`ark-patch-tint-dot tint-${tint} ${session.maskTint === tint ? 'is-active' : ''}`}
+                            title={`${tint} overlay`}
+                            aria-label={`${tint} mask tint`}
+                            onClick={() => setBrush({ maskTint: tint })}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
 
-            <div className="ark-patch-slot" aria-label="Patch placement and blending">
-              <div className="ark-patch-slot-head">
-                <strong>Placement &amp; Blend</strong>
-                <button
-                  type="button"
-                  className="ark-patch-mini-btn"
-                  onClick={resetPatchPlacement}
-                  title="Reset placement"
-                >
-                  <RotateCcw size={11} /> Reset
-                </button>
-              </div>
-              <div className="ark-patch-fit-pills">
-                {(['exact', 'contain', 'cover', 'stretch'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={session.fitMode === mode ? 'is-active' : ''}
-                    onClick={() => setFitMode(mode)}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
-              <div className="ark-patch-sliders">
-                <label>
-                  <span>Scale {Math.round(session.scale * 100)}%</span>
-                  <input
-                    type="range"
-                    min={0.25}
-                    max={2.5}
-                    step={0.01}
-                    value={session.scale}
-                    onChange={(e) => setTransform({ scale: Number(e.target.value) })}
+                  <div className="ark-patch-card">
+                    <div className="ark-patch-card-head">
+                      <strong>Export / Copy Masked</strong>
+                    </div>
+                    <div className="ark-patch-export-grid">
+                      <button type="button" onClick={() => void copyMasked('blackout')}>
+                        <Copy size={13} /> Copy blackout PNG
+                      </button>
+                      <button type="button" onClick={() => void copyMasked('transparent')}>
+                        <Copy size={13} /> Copy transparent cutout
+                      </button>
+                      <button type="button" onClick={() => void exportMaskPng('masked')}>
+                        <Download size={13} /> Save masked PNG
+                      </button>
+                      <button type="button" onClick={() => void exportMaskPng('bw')}>
+                        <Download size={13} /> Save B&amp;W mask
+                      </button>
+                    </div>
+                  </div>
+
+                  <PatchReferenceSlot
+                    referenceAsset={referenceAsset}
+                    referenceImage={refLoad.image}
+                    assets={assets}
+                    onSelect={(id) => setReferenceAsset(id)}
+                    onClear={() => setReferenceAsset(undefined)}
+                    onToast={onToast}
                   />
-                </label>
-                <label>
-                  <span>Offset X ({Math.round(session.offsetX)}px)</span>
-                  <input
-                    type="range"
-                    min={-Math.max(200, sourceW / 2)}
-                    max={Math.max(200, sourceW / 2)}
-                    step={1}
-                    value={session.offsetX}
-                    onChange={(e) => setTransform({ offsetX: Number(e.target.value) })}
+                </>
+              ) : (
+                <>
+                  <PatchSlot
+                    patchSrc={patchSrc}
+                    patchWidth={patchW}
+                    patchHeight={patchH}
+                    assets={assets}
+                    onLoadDataUrl={(url) => {
+                      setPatchDataUrl(url);
+                      setViewMode('patched');
+                    }}
+                    onSelectAsset={(id) => {
+                      setPatchAsset(id);
+                      setViewMode('patched');
+                    }}
+                    onClear={() => {
+                      setPatchDataUrl(undefined);
+                      setViewMode('mask');
+                    }}
+                    onToast={onToast}
                   />
-                </label>
-                <label>
-                  <span>Offset Y ({Math.round(session.offsetY)}px)</span>
-                  <input
-                    type="range"
-                    min={-Math.max(200, sourceH / 2)}
-                    max={Math.max(200, sourceH / 2)}
-                    step={1}
-                    value={session.offsetY}
-                    onChange={(e) => setTransform({ offsetY: Number(e.target.value) })}
+
+                  <PatchCompatibility
+                    sourceWidth={sourceW}
+                    sourceHeight={sourceH}
+                    patchWidth={patchW}
+                    patchHeight={patchH}
+                    fitMode={session.fitMode}
+                    onApplyRecommendedFit={(mode) => setFitMode(mode)}
                   />
-                </label>
-                <label>
-                  <span>Opacity {Math.round(session.opacity * 100)}%</span>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={1}
-                    step={0.01}
-                    value={session.opacity}
-                    onChange={(e) => setTransform({ opacity: Number(e.target.value) })}
-                  />
-                </label>
-              </div>
+
+                  <div className="ark-patch-card" aria-label="Patch placement and blending">
+                    <div className="ark-patch-card-head">
+                      <strong>Placement &amp; Blend</strong>
+                      <button type="button" className="ark-patch-mini-btn" onClick={resetPatchPlacement}>
+                        <RotateCcw size={11} /> Reset
+                      </button>
+                    </div>
+                    <div className="ark-patch-fit-pills">
+                      {(['exact', 'contain', 'cover', 'stretch'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={session.fitMode === mode ? 'is-active' : ''}
+                          onClick={() => setFitMode(mode)}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ark-patch-sliders">
+                      <label>
+                        <span><b>Scale</b><em>{Math.round(session.scale * 100)}%</em></span>
+                        <input
+                          type="range"
+                          min={0.25}
+                          max={2.5}
+                          step={0.01}
+                          value={session.scale}
+                          onChange={(e) => setTransform({ scale: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Offset X</b><em>{Math.round(session.offsetX)} px</em></span>
+                        <input
+                          type="range"
+                          min={-Math.max(200, Math.round(sourceW / 2))}
+                          max={Math.max(200, Math.round(sourceW / 2))}
+                          step={1}
+                          value={session.offsetX}
+                          onChange={(e) => setTransform({ offsetX: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Offset Y</b><em>{Math.round(session.offsetY)} px</em></span>
+                        <input
+                          type="range"
+                          min={-Math.max(200, Math.round(sourceH / 2))}
+                          max={Math.max(200, Math.round(sourceH / 2))}
+                          step={1}
+                          value={session.offsetY}
+                          onChange={(e) => setTransform({ offsetY: Number(e.target.value) })}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Blend feather</b><em>{session.feather} px</em></span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={64}
+                          value={session.feather}
+                          onChange={(e) => setFeather(Number(e.target.value))}
+                        />
+                      </label>
+                      <label>
+                        <span><b>Patch opacity</b><em>{Math.round(session.opacity * 100)}%</em></span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1}
+                          step={0.01}
+                          value={session.opacity}
+                          onChange={(e) => setTransform({ opacity: Number(e.target.value) })}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-
-            <PatchReferenceSlot
-              referenceAsset={referenceAsset}
-              referenceImage={refLoad.image}
-              assets={assets}
-              onSelect={(id) => setReferenceAsset(id)}
-              onClear={() => setReferenceAsset(undefined)}
-              onToast={onToast}
-            />
           </aside>
         </div>
 
@@ -493,11 +732,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
             <button type="button" onClick={() => void copyMasked('blackout')}>
               <Copy size={14} /> Copy masked image
             </button>
-            <button type="button" onClick={() => void copyMasked('transparent')}>
-              <Copy size={14} /> Copy transparent cutout
-            </button>
-            <button type="button" onClick={() => void exportMaskedPng()}>
-              <Download size={14} /> Export masked PNG
+            <button type="button" onClick={() => void quickPastePatch()}>
+              <ClipboardPaste size={14} /> Paste patch
             </button>
           </div>
           <div className="ark-patch-footer-group">
