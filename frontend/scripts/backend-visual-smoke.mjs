@@ -1,7 +1,7 @@
 /**
  * Launches the real FastAPI backend with an isolated synthetic image library,
  * connects a headless Chromium browser to the built frontend, exercises core
- * UI + dry-run generation flows, and saves PNG screenshots to
+ * UI and local editing flows, and saves PNG screenshots to
  * `frontend/visual-review-backend/`.
  */
 import { chromium } from 'playwright';
@@ -98,37 +98,51 @@ try {
   await snap(page, '01-main-backend-workspace');
 
   // Open Full Library + Lineage Stacks
-  await page.getByRole('button', { name: 'Open Full Library', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Open Full Library', exact: true }).click();
   await page.waitForTimeout(400);
   await snap(page, '02-full-library-grid');
-  const stacksBtn = page.locator('button[title="Lineage stacks view"]');
-  if (await stacksBtn.isVisible().catch(() => false)) {
-    await stacksBtn.click();
-    await snap(page, '03-full-library-lineage-stacks');
-  }
-  await page.keyboard.press('Escape');
+  const library=page.getByRole('dialog',{name:'Full Image Library'});
+  await library.getByRole('button',{name:/All references/}).click();
+  await snap(page,'03-reference-vault');
+  const reference=library.locator('[data-asset-id="import_20260101_100000_000001"]');
+  await reference.getByRole('button',{name:/View detailed information/}).click();
+  const category=library.getByLabel('Reference vault category');
+  await category.waitFor();
+  const updated=page.waitForResponse(r=>r.url().includes('/api/assets/import_20260101_100000_000001')&&r.request().method()==='PATCH');
+  await category.selectOption('Styles');
+  const categoryResponse=await updated;
+  if(!categoryResponse.ok()||(await categoryResponse.json()).asset.vault_category!=='Styles')throw Error('Vault category assignment failed');
+  await snap(page,'04-reference-category-assignment');
+  await library.getByRole('button',{name:'Close Full Library'}).click();
 
-  // Switch to Board tab
-  await page.getByRole('tab', { name: 'Board' }).click();
-  await snap(page, '04-canvas-v2-board');
-  await page.getByRole('tab', { name: 'Main image' }).click();
-
-  // Trigger a dry-run generation through the live FastAPI queue
-  await page.getByRole('button', { name: 'Open generation setup' }).click();
-  const dryRunSwitch = page.getByRole('checkbox', { name: /Dry Run/i }).first();
-  if (await dryRunSwitch.isVisible().catch(() => false)) {
-    if (!(await dryRunSwitch.isChecked())) await dryRunSwitch.click();
-  }
-  await page.getByRole('button', { name: 'Close generation setup' }).click();
-  await page.getByRole('textbox', { name: 'Generation prompt' }).fill('Synthetic dry-run smoke screenshot');
-  await page.locator('.generate-button').click();
-  await page.waitForTimeout(3200);
-  await snap(page, '05-after-dry-run-generation');
+  await page.getByRole('button',{name:'Open Retouch Studio',exact:true}).click();
+  const retouch=page.getByRole('dialog',{name:'Local Retouch Studio'});
+  const surface=retouch.getByLabel('Regional adjustment canvas');
+  await surface.waitFor({state:'visible'});
+  const bounds=await surface.boundingBox();
+  if(!bounds||bounds.width<20||bounds.height<20)throw Error('Retouch canvas missing');
+  await page.mouse.move(bounds.x+bounds.width*.2,bounds.y+bounds.height*.2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width*.7,bounds.y+bounds.height*.7,{steps:8});
+  await page.mouse.up();
+  await retouch.getByLabel('Exposure',{exact:true}).fill('1');
+  await retouch.getByRole('button',{name:'Selection overlay'}).click();
+  await snap(page,'05-local-retouch');
+  const result=page.waitForResponse(r=>r.url().endsWith('/api/assets/import')&&r.request().method()==='POST');
+  await retouch.getByRole('button',{name:'Save variant',exact:true}).click();
+  const response=await result;
+  if(!response.ok())throw Error('Retouch variant import failed: '+response.status());
+  const asset=(await response.json()).asset;
+  if(!asset.parent_id||!asset.image_url.endsWith('.png'))throw Error('Derived asset lacks lineage or PNG extension');
+  report.derivedAsset={id:asset.id,parentId:asset.parent_id};
+  await retouch.waitFor({state:'hidden'});
+  await snap(page,'06-retouch-variant-saved');
 } catch (err) {
   report.errors.push(err.message);
 } finally {
   await browser?.close();
   backendProc.kill();
+  await writeFile(join(outputDir,'backend-stderr.txt'),stderrLog);
   await writeFile(join(outputDir, 'report.json'), JSON.stringify(report, null, 2));
 }
 
