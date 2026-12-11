@@ -41,3 +41,9 @@
 
 .ark-workspace-grid .workspace-tabs .workspace-tab { display:inline-flex;align-items:center;justify-content:center;gap:5px; }
 .ark-v2-board-layers span {flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;align-self:center;}
+
+.ark-asset-menu {max-height:calc(100dvh - 16px);overflow-y:auto;}
+.ark-asset-tag-editor{display:grid;gap:6px;padding:8px;border:1px solid var(--line);border-radius:7px;}
+.ark-asset-tag-editor label{display:grid;gap:4px;font-size:11px;color:var(--text-soft);}
+.ark-asset-tag-editor input{min-width:0;width:100%;background:var(--theme-field);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:6px;}
+.ark-asset-tag-editor small{font-size:10px;color:var(--muted);}

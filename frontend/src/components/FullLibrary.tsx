@@ -1,3 +1,4 @@
+import {useAssetTags,matchesTagQuery} from '../lib/asset-tags';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
 import {
@@ -58,6 +59,7 @@ export function FullLibrary({
   const [model, setModel] = useState<string | null>(null);
   const [sort, setSort] = useState<LibrarySort>('newest');
   const [search, setSearch] = useState('');
+  const tags=useAssetTags(s=>s.byAsset);
   const [viewMode, setViewMode] = useState<'grid' | 'stacks'>('grid');
   const [tileSize, setTileSize] = useState<number>(() => {
     try {
@@ -109,10 +111,10 @@ export function FullLibrary({
     } satisfies Record<LibraryScope, number>;
   }, [catalog]);
 
-  const visible = useMemo(() => filterLibrary(catalog, {
-    search, scope, collection: collection ?? undefined, model: model ?? undefined,
+  const visible = useMemo(() => filterLibrary(catalog.filter(a=>matchesTagQuery(a.id,search,tags)), {
+    search:search.trim().toLowerCase().startsWith('tag:')?'':search, scope, collection: collection ?? undefined, model: model ?? undefined,
     sort, recentLimit: 36,
-  }), [catalog, collection, model, scope, search, sort]);
+  }), [catalog, collection, model, scope, search, sort,tags]);
 
   const selected = useMemo(() => catalogById.get(inspectedId ?? '')
     ?? assets.find((asset) => asset.id === resolveLibraryAssetId(inspectedId ?? ''))
@@ -343,7 +345,7 @@ export function FullLibrary({
           <div className="ark-library-tools">
             <label className="ark-library-global-search">
               <Search size={17}/>
-              <input type="search" placeholder="Search titles, prompts, models, seeds or IDs…" aria-label="Search Full Library" value={search} onChange={(event) => setSearch(event.target.value)}/>
+              <input type="search" placeholder="Search images, prompts or tag:…" aria-label="Search Full Library" value={search} onChange={(event) => setSearch(event.target.value)}/>
               {search && <button type="button" title="Clear search" aria-label="Clear search" onClick={() => setSearch('')}><X size={15}/></button>}
             </label>
             <label className="ark-library-sort">

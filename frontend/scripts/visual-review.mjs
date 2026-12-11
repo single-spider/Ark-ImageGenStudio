@@ -162,6 +162,19 @@ async function scenario(size) {
         await page.getByRole('button', { name: label, exact: true }).click();
         await capture(page, prefix + '-' + name);
       }
+      const canvasMenuSurface=page.locator('.ark-konva-surface');
+      await canvasMenuSurface.click({button:'right',position:{x:30,y:30}});
+      const canvasMenu=page.getByRole('menu');
+      await canvasMenu.waitFor({state:'visible'});
+      await capture(page,prefix+'-canvas-context');
+      await canvasMenu.getByRole('menuitem',{name:/Edit asset tags/}).click();
+      await canvasMenu.getByRole('textbox',{name:'Asset tags'}).fill('Landscape, Review');
+      await canvasMenu.getByRole('button',{name:'Save tags',exact:true}).click();
+      await canvasMenuSurface.click({button:'right',position:{x:30,y:30}});
+      if(!(await canvasMenu.getByRole('menuitem',{name:'Edit asset tags (2)',exact:true}).isVisible()))throw Error('Asset tags not saved');
+      await canvasMenu.getByRole('menuitem',{name:'Open in Extra image',exact:true}).click();
+      if(await page.getByRole('tab',{name:'Extra image',exact:true}).getAttribute('aria-selected')!=='true')throw Error('Open in Extra failed');
+      await page.getByRole('tab',{name:'Main image',exact:true}).click();
       await page.getByRole('button',{name:'Crop and transform',exact:true}).click();
       const view=await page.locator('.ark-konva-surface').boundingBox();
       if(!view)throw Error('Konva canvas missing');

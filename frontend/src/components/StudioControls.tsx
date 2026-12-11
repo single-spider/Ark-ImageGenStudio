@@ -1,3 +1,4 @@
+import {readClipboardImage,pastedImages} from '../lib/clipboard-images';
 import { useEffect, useRef, useState } from 'react';
 import { ReferencePicker } from './ReferencePicker';
 import { motion } from 'motion/react';
@@ -92,13 +93,8 @@ export function StudioControls({
     if (images.length > remaining) onToast('Reference limit reached', 'Only available attachment positions were filled.');
   }
   async function pasteImage() {
-    try {
-      for (const item of await navigator.clipboard.read()) {
-        const type = item.types.find(t => t.startsWith('image/'));
-        if (type) { const blob = await item.getType(type); importFiles([new File([blob], 'clipboard-' + Date.now() + '.' + type.split('/')[1], { type })]); return; }
-      }
-      onToast('Clipboard contains no image');
-    } catch { onToast('Clipboard unavailable', 'Focus Paste image and press Ctrl+V, or import a file.'); }
+    try { const file=await readClipboardImage();if(file)importFiles([file]);else onToast('Clipboard contains no image'); }
+    catch { onToast('Clipboard unavailable', 'Focus Paste image and press Ctrl+V, or import a file.'); }
   }
 
   function openSettings() {
@@ -196,7 +192,7 @@ export function StudioControls({
             {remaining>0 && <button type="button" className="ark-attachment-add" aria-label="Add reference" aria-haspopup="dialog" onClick={event => openPicker(event.currentTarget)}><span><Plus size={26}/></span></button>}
           </div>
           <div className="ark-reference-commands">
-            <button type="button" disabled={!remaining} onClick={() => { void pasteImage(); }} onPaste={event => { const files=Array.from(event.clipboardData.files); if(files.length){event.preventDefault(); importFiles(files);} }}><ClipboardPaste size={17}/><span>Paste image</span></button>
+            <button type="button" disabled={!remaining} onClick={() => { void pasteImage(); }} onPaste={event => { const files=pastedImages(event.clipboardData); if(files.length){event.preventDefault(); importFiles(files);} }}><ClipboardPaste size={17}/><span>Paste image</span></button>
             <button type="button" disabled={!remaining} onClick={() => fileRef.current?.click()}><FolderOpen size={17}/><span>Import files</span></button>
             <button type="button" aria-expanded={manageOpen} onClick={() => setManageOpen(open => !open)}><Layers size={17}/><span>Manage</span></button>
             <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={event => { importFiles(Array.from(event.target.files ?? [])); event.target.value=''; }}/>

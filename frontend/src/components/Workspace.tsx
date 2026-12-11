@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {AssetActionMenu,type AssetMenuTarget} from './library/AssetActionMenu';
+import {readClipboardImage} from '../lib/clipboard-images';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {motion} from 'motion/react';
 import {Info,Bookmark,Brush,Crop,Expand,GitCompareArrows,Hand,Layers3,Maximize2,Minus,Plus,ScanSearch,SlidersHorizontal,LayoutGrid} from 'lucide-react';
 import type {StudioAsset,WorkspaceTab,WorkspaceTool} from '../types/studio';
@@ -40,12 +42,14 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
  const stageRef=useRef<HTMLDivElement>(null),commands=useRef<CanvasCommands|null>(null);
  const [extraId,setExtraId]=useState(''),[boardOpen,setBoardOpen]=useState(false),[iterationsOpen,setIterationsOpen]=useState(false);
  const drawerToggleRef=useRef<HTMLButtonElement>(null);
+ const [context,setContext]=useState<AssetMenuTarget|null>(null);
+ const dismissContext=useCallback(()=>setContext(null),[]);
  const source=tab==='main'?activeAsset:tab==='reference'?referenceAsset??activeAsset:assets.find(a=>a.id===extraId)??activeAsset;
  const loading=generating&&tab==='main',emptyReference=tab==='reference'&&!referenceAsset,sourceInLibrary=assets.some(a=>a.id===source.id);
- useEffect(()=>{if(loading)setIterationsOpen(false);},[loading]);
+ useEffect(()=>{if(loading)setIterationsOpen(false);setContext(null);},[loading,source.id,tab,boardOpen]);
  return <section className="workspace-panel" aria-label="Image workspace">
  <div className="workspace-tabs" role="tablist" aria-label="Image source">{tabs.map(item=><button type="button" key={item.id} role="tab" aria-selected={!boardOpen&&tab===item.id} className={`workspace-tab ${!boardOpen&&tab===item.id?'active':''}`} onClick={()=>{setBoardOpen(false);onTabChange(item.id);if(tool==='compare'&&item.id!=='main')onToolChange('pan');}}>{!boardOpen&&tab===item.id&&<motion.span layoutId="workspace-tab-glow" className="tab-active-glow" transition={{type:'spring',stiffness:360,damping:34}}/>}<span>{item.label}</span></button>)}<button type="button" role="tab" aria-selected={boardOpen} className={`workspace-tab ${boardOpen?'active':''}`} onClick={()=>setBoardOpen(true)}><LayoutGrid size={14}/><span>Board</span></button>{tab==='extra'&&!boardOpen&&<select aria-label="Extra image asset" value={extraId} onChange={e=>setExtraId(e.target.value)}><option value="">Current image</option>{assets.map(a=><option value={a.id} key={a.id}>{a.title}</option>)}</select>}</div>
- <div className="image-shell"><div ref={stageRef} className={`image-stage mode-${tool} ark-v2-stage`} aria-label="Interactive image canvas">
+ <div className="image-shell"><div ref={stageRef} className={`image-stage mode-${tool} ark-v2-stage`} aria-label="Interactive image canvas" onContextMenu={event=>{if(boardOpen||loading||emptyReference||!sourceInLibrary||(event.target as HTMLElement).closest('.ark-v2-inspector'))return;event.preventDefault();setContext({id:source.id,x:event.clientX,y:event.clientY});}}>
  <div className="ark-board-host" hidden={!boardOpen}><InfiniteBoard assets={assets} onToast={onToast} onAttach={onAttachEdited}/></div>
  {boardOpen?null:loading?<GenerationMatrix model={generationModel}/>:emptyReference?<div className="canvas-reference-empty">Choose an image in References to preview it here.</div>:<><div className="stage-ambient" style={{backgroundImage:`url("${source.src}")`}}/><CanvasSurface asset={source} compare={compareAsset} docId={tab+':'+source.id} tool={tool} onTool={onToolChange} onZoom={onZoomChange} onToast={onToast} onImport={onImportEdited} onAttach={onAttachEdited} commands={commands}/></>}
  </div>
@@ -90,5 +94,8 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
 
 
  <button type="button" title="Fullscreen" aria-label="Fullscreen" onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void stageRef.current?.parentElement?.requestFullscreen?.();}}><Expand size={17}/></button>
- </ArkCanvasToolbar></div>}</div></section>;
+ </ArkCanvasToolbar></div>}
+ {context&&sourceInLibrary&&<AssetActionMenu asset={source} position={context} onDismiss={dismissContext} onOpen={onSelectAsset} onInspect={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels].filter(Boolean).join(' · '))} onCompare={onCompareAsset} onAddReference={onSendToReference} onToggleKeeper={onToggleKeeper} onDelete={onDeleteAsset} onToast={onToast}
+  canvasActions={{copy:()=>commands.current?.copy(),save:()=>commands.current?.save(),extra:()=>{setExtraId(source.id);onTabChange('extra');onToolChange('pan');},paste:()=>{void readClipboardImage().then(f=>f?onImportEdited(f):onToast('Clipboard contains no image')).catch(()=>onToast('Clipboard unavailable','Focus the canvas and use Ctrl+V or import a file.'));}}}/>}
+ </div></section>;
 }

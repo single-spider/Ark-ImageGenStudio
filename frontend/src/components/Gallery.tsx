@@ -1,3 +1,4 @@
+import {useAssetTags,matchesTagQuery} from '../lib/asset-tags';
 import { useCallback, useMemo, useState } from 'react';
 import type { ChangeEvent, MouseEvent } from 'react';
 import { FolderTree, Grid2X2, ImagePlus, Images, Maximize2, PanelRightClose, Search, X } from 'lucide-react';
@@ -36,6 +37,7 @@ export function Gallery({
   onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast,
 }: GalleryProps) {
   const [search, setSearch] = useState('');
+  const tags=useAssetTags(s=>s.byAsset);
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [columns, setColumns] = useState<1 | 2 | 3 | 4>(() => {
     try {
@@ -51,9 +53,9 @@ export function Gallery({
   const dismissMenu = useCallback(() => setMenu(null), []);
 
   const collections = useMemo(() => [...new Set(assets.map((asset) => asset.collection))], [assets]);
-  const visible = useMemo(() => filterLibrary(assets, {
-    search, scope: filter, collection, recentLimit: 8,
-  }), [assets, collection, filter, search]);
+  const visible = useMemo(() => filterLibrary(assets.filter(a=>matchesTagQuery(a.id,search,tags)), {
+    search:search.trim().toLowerCase().startsWith('tag:')?'':search, scope: filter, collection, recentLimit: 8,
+  }), [assets, collection, filter, search,tags]);
 
   function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -82,7 +84,7 @@ export function Gallery({
 
       <div className="gallery-search">
         <Search size={16}/>
-        <input type="search" aria-label="Search Mini Library" placeholder="Search images…" value={search} onChange={(event) => setSearch(event.target.value)}/>
+        <input type="search" aria-label="Search Mini Library" placeholder="Search images or tag:…" value={search} onChange={(event) => setSearch(event.target.value)}/>
         {search ? <button type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={14}/></button> : <span className="search-key">/</span>}
       </div>
 

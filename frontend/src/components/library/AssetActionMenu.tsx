@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import {useAssetTags} from '../../lib/asset-tags';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Trash2, X } from 'lucide-react';
@@ -15,6 +16,7 @@ interface AssetActionMenuProps {
   position: AssetMenuTarget;
   onDismiss: () => void;
   onSelect?: (id: string) => void;
+  canvasActions?: {copy:()=>void;save:()=>void;extra:()=>void;paste:()=>void};
   onOpen: (id: string) => void;
   onInspect: (id: string) => void;
   onCompare: (id: string) => void;
@@ -25,10 +27,14 @@ interface AssetActionMenuProps {
 }
 
 export function AssetActionMenu({
-  asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare,
+  asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare, canvasActions,
   onAddReference, onToggleKeeper, onDelete, onToast,
 }: AssetActionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const tags=useAssetTags(s=>s.byAsset[asset.id]);
+  const setTags=useAssetTags(s=>s.setTags);
+  const [editingTags,setEditingTags]=useState(false);
+  const [tagText,setTagText]=useState((tags??[]).join(', '));
   const originalFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -54,6 +60,7 @@ export function AssetActionMenu({
   }, [onDismiss]);
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
+    if(event.target instanceof HTMLInputElement)return;
     const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
@@ -84,10 +91,19 @@ export function AssetActionMenu({
       role="menu"
       aria-label={`Actions for ${asset.title}`}
       className="ark-asset-menu"
-      style={{ left: Math.max(8, Math.min(position.x, window.innerWidth - 235)), top: Math.max(8, Math.min(position.y, window.innerHeight - 340)) }}
+      style={{ left: Math.max(8, Math.min(position.x, window.innerWidth - 235)), top: Math.max(8, Math.min(position.y, window.innerHeight - (canvasActions ? 480 : 375))) }}
       onKeyDown={keys}
     >
       <div className="ark-asset-menu-head"><span>{asset.title}</span><button type="button" aria-label="Close actions" onClick={onDismiss}><X size={13}/></button></div>
+      {canvasActions&&<>
+        <button type="button" role="menuitem" onClick={()=>act(canvasActions.copy)}><Copy size={15}/> Copy image</button>
+        <button type="button" role="menuitem" onClick={()=>act(canvasActions.save)}><Images size={15}/> Save image as PNG</button>
+        <button type="button" role="menuitem" onClick={()=>act(canvasActions.extra)}><Images size={15}/> Open in Extra image</button>
+        <button type="button" role="menuitem" onClick={()=>act(canvasActions.paste)}><ImagePlus size={15}/> Paste image</button>
+        <div className="ark-asset-menu-sep"/>
+      </>}
+      <button type="button" role="menuitem" aria-expanded={editingTags} onClick={()=>setEditingTags(v=>!v)}><Bookmark size={15}/> Edit asset tags{tags?.length?' ('+tags.length+')':''}</button>
+      {editingTags&&<div className="ark-asset-tag-editor"><label>Comma-separated tags<input aria-label="Asset tags" autoFocus value={tagText} onChange={e=>setTagText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setTags(asset.id,tagText.split(','));onToast('Tags saved');onDismiss();}}}/></label><button type="button" onClick={()=>{setTags(asset.id,tagText.split(','));onToast('Tags saved');onDismiss();}}>Save tags</button><small>Search using tag: followed by a tag name.</small></div>}
       {onSelect && (
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}
