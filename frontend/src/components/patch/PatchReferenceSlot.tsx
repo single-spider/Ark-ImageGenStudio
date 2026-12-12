@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Copy, Plus, X } from 'lucide-react';
 import { useAssetTags } from '../../lib/asset-tags';
-import { writeClipboardPng } from '../../lib/clipboard-images';
+import { writeClipboardPngPromise } from '../../lib/clipboard-images';
 import { imageElementToPngBlob } from './patch-raster';
 import type { StudioAsset } from '../../types/studio';
 
@@ -47,9 +47,10 @@ export function PatchReferenceSlot({
 
   async function copyRef(asset: StudioAsset) {
     try {
-      const img = await loadImageForCopy(asset.src);
-      const blob = await imageElementToPngBlob(img);
-      await writeClipboardPng(blob);
+      await writeClipboardPngPromise(async () => {
+        const img = await loadImageForCopy(asset.src);
+        return imageElementToPngBlob(img);
+      });
       onToast('Reference copied', asset.title);
     } catch (err) {
       onToast('Clipboard copy failed', String(err));

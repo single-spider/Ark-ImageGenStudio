@@ -4,7 +4,7 @@ import {
   Hand, Lasso, Maximize2, Minus, Plus, Redo2, RotateCcw, Save, Square, Trash2, Undo2, X,
 } from 'lucide-react';
 import { useCanvasImage } from '../canvas/useCanvasImage';
-import { pastedImages, readClipboardImage, writeClipboardPng } from '../../lib/clipboard-images';
+import { pastedImages, readClipboardImage, writeClipboardPngPromise } from '../../lib/clipboard-images';
 import { usePatchStudio, type BlackoutFill, type PatchTool } from '../../lib/patch-studio';
 import type { StudioAsset } from '../../types/studio';
 import { PatchCanvas, type PatchCanvasHandle, type PatchViewMode } from './PatchCanvas';
@@ -248,13 +248,20 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
 
   async function copyMasked(mode: 'blackout' | 'transparent') {
     if (!sourceLoad.image || !session) return;
+    if (!sourceLoad.readable) {
+      onToast('Image pixel access blocked (CORS)', 'Re-run native_bridge/install.ps1 for Firefox Bridge or use the local app.');
+      return;
+    }
     const activeMask = buildHardExportMask();
     if (!activeMask) return;
+    const img = sourceLoad.image;
+    const fill = session.blackoutFill;
     try {
       setActiveCropBox(null);
-      const masked = renderMaskedSource(sourceLoad.image, activeMask, mode, session.blackoutFill);
-      const blob = await canvasToPngBlob(masked);
-      await writeClipboardPng(blob);
+      await writeClipboardPngPromise(() => {
+        const masked = renderMaskedSource(img, activeMask, mode, fill);
+        return canvasToPngBlob(masked);
+      });
       onToast(
         mode === 'blackout' ? '100% blackout image copied' : 'Transparent cutout copied',
         `${sourceW}×${sourceH} PNG (hard edges)`,
@@ -266,6 +273,10 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
 
   async function copyCroppedRegion() {
     if (!sourceLoad.image || !session) return;
+    if (!sourceLoad.readable) {
+      onToast('Image pixel access blocked (CORS)', 'Re-run native_bridge/install.ps1 for Firefox Bridge or use the local app.');
+      return;
+    }
     const activeMask = buildHardExportMask();
     if (!activeMask) return;
     const cropBox = computeActiveBounds(activeMask, session.cropPaddingPct);
@@ -273,10 +284,13 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       onToast('No active region to crop');
       return;
     }
+    const img = sourceLoad.image;
+    const fill = session.blackoutFill;
     try {
-      const cropped = renderCroppedMaskedSource(sourceLoad.image, activeMask, cropBox, session.blackoutFill);
-      const blob = await canvasToPngBlob(cropped);
-      await writeClipboardPng(blob);
+      await writeClipboardPngPromise(() => {
+        const cropped = renderCroppedMaskedSource(img, activeMask, cropBox, fill);
+        return canvasToPngBlob(cropped);
+      });
       setActiveCropBox(cropBox);
       onToast(
         'Cropped region copied',

@@ -72,6 +72,8 @@ def guarded(app, token):
                 if message["type"] == "http.response.start":
                     message["headers"] = [(k, v) for k, v in message.get("headers", []) if k.lower() not in (b"cache-control", b"access-control-allow-origin", b"access-control-allow-credentials")]
                     message["headers"].extend([(b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")])
+                    if path.startswith(("/library/", "/library-thumbnails/", "/generation_history/")):
+                        message["headers"].append((b"access-control-allow-origin", b"https://single-spider.github.io"))
                 await send(message)
             return await app(scope, receive, no_cache)
         if scope["type"] == "websocket" and scope["path"] != "/ws":

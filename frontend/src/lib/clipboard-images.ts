@@ -15,3 +15,18 @@ export async function writeClipboardPng(blob:Blob):Promise<void>{
  if(blob.type!=='image/png'||!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('PNG clipboard writing unavailable');
  await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
 }
+/**
+ * Preserves user-gesture activation in Firefox/Safari/WebView2 by calling
+ * navigator.clipboard.write synchronously with a Promise<Blob> inside the click turn.
+ */
+export async function writeClipboardPngPromise(makeBlob:()=>Promise<Blob>):Promise<void>{
+ if(!navigator.clipboard?.write||typeof ClipboardItem==='undefined')throw Error('PNG clipboard writing unavailable');
+ const promise=makeBlob();
+ try{
+  await navigator.clipboard.write([new ClipboardItem({'image/png':promise})]);
+ }catch{
+  const blob=await promise;
+  if(blob.type!=='image/png')throw Error('Expected image/png blob');
+  await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+ }
+}
