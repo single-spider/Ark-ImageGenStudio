@@ -115,25 +115,25 @@ export function AssetActionMenu({
       {canvasActions&&<>
         <button type="button" role="menuitem" onClick={()=>act(canvasActions.copy)}><Copy size={15}/> Copy image</button>
         <button type="button" role="menuitem" onClick={()=>act(canvasActions.save)}><Images size={15}/> Save image as PNG</button>
-        <button type="button" role="menuitem" onClick={()=>act(canvasActions.extra)}><Images size={15}/> Open in Extra image</button>
         <button type="button" role="menuitem" onClick={()=>act(canvasActions.paste)}><ImagePlus size={15}/> Paste image</button>
         <div className="ark-asset-menu-sep"/>
       </>}
+      <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in Extra image</button>
+      {onSetMain && (
+        <button type="button" role="menuitem" onClick={() => act(() => onSetMain(asset.id))}><Images size={15}/> Set as Main image</button>
+      )}
+      <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><Pin size={15}/> Pin to reference</button>
+      {onOpenPatchStudio && (
+        <button type="button" role="menuitem" onClick={() => act(() => onOpenPatchStudio(asset.id))}><Layers size={15}/> Open in Patch Studio</button>
+      )}
+      <div className="ark-asset-menu-sep"/>
       <button type="button" role="menuitem" aria-expanded={editingTags} onClick={()=>setEditingTags(v=>!v)}><Bookmark size={15}/> Edit asset tags{tags?.length?' ('+tags.length+')':''}</button>
       {editingTags&&<div className="ark-asset-tag-editor"><label>Comma-separated tags<input aria-label="Asset tags" autoFocus value={tagText} onChange={e=>setTagText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void saveTags();}}}/></label><button type="button" disabled={savingTags} onClick={()=>void saveTags()}>{savingTags?'Saving…':'Save tags'}</button><small>Search using tag: followed by a tag name.</small></div>}
       {onSelect && (
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}
-      <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in Extra image</button>
-      {onSetMain && (
-        <button type="button" role="menuitem" onClick={() => act(() => onSetMain(asset.id))}><Images size={15}/> Set as Main image</button>
-      )}
-      {onOpenPatchStudio && (
-        <button type="button" role="menuitem" onClick={() => act(() => onOpenPatchStudio(asset.id))}><Layers size={15}/> Open in Patch Studio</button>
-      )}
       <button type="button" role="menuitem" onClick={() => act(() => onInspect(asset.id))}><Images size={15}/> Asset details</button>
       <button type="button" role="menuitem" onClick={() => act(() => onCompare(asset.id))}><GitCompareArrows size={15}/> Compare with main</button>
-      <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><Pin size={15}/> Pin to reference</button>
       {onSaveVaultCategory && vaultCategories && vaultCategories.length > 0 && (
         <>
           <button type="button" role="menuitem" aria-expanded={addingTo} onClick={() => setAddingTo((v) => !v)}>
