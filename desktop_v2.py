@@ -69,7 +69,7 @@ def main() -> None:
     dev_mode = "--dev" in sys.argv
     token = secrets.token_urlsafe(32)
     os.environ["ARK_V2_TOKEN"] = token
-    port = _free_port()
+    os.environ.pop("SSLKEYLOGFILE", None)
 
     import uvicorn
     import webview
@@ -80,17 +80,24 @@ def main() -> None:
             f"Frontend build not found at {FRONTEND_DIST}. Run 'cd frontend && npm ci && npm run build' or launch with --dev."
         )
 
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(128)
+    port = sock.getsockname()[1]
+
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
-    threading.Thread(target=server.run, daemon=True).start()
+    worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    worker.start()
 
-    # Wait briefly for FastAPI startup
-    for _ in range(40):
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-                break
-        except OSError:
-            time.sleep(0.05)
+    # Wait until FastAPI lifespan (DB init + library sync) has finished and server is ready
+    deadline = time.monotonic() + 60.0
+    while not server.started and worker.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if not server.started:
+        server.should_exit = True
+        sock.close()
+        raise RuntimeError("Ark v2 backend failed to start within 60 seconds.")
 
     url = (
         f"http://localhost:5173/?apiPort={port}&token={token}"
@@ -119,6 +126,8 @@ def main() -> None:
         storage_path=str(state / "webview2_v2"),
     )
     server.should_exit = True
+    worker.join(timeout=5)
+    sock.close()
 
 
 if __name__ == "__main__":
