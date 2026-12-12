@@ -101,6 +101,8 @@ def main():
     os.chdir(backend)
     token = secrets.token_urlsafe(32)
     os.environ["ARK_V2_TOKEN"] = token
+    # Firefox / AV / proxy parents may export an unwritable SSLKEYLOGFILE that breaks Python's ssl.create_default_context().
+    os.environ.pop("SSLKEYLOGFILE", None)
     import uvicorn
     from backend.app import app
     from backend import db

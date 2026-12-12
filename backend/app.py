@@ -547,6 +547,7 @@ def api_dry_run():
     from openai import OpenAI
 
     try:
+        os.environ.pop("SSLKEYLOGFILE", None)
         client = OpenAI(base_url=base_url, api_key=api_key)
         client.images.generate(
             model="dry-run-connection-test-invalid-model",

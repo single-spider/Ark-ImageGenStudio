@@ -295,6 +295,7 @@ class JobQueue:
                 draw.rectangle([40, 40, w - 40, h - 40], outline=(139, 92, 246), width=8)
                 im.save(img_path, "JPEG", quality=85)
             else:
+                os.environ.pop("SSLKEYLOGFILE", None)
                 client = OpenAI(base_url=base_url, api_key=api_key)
                 extra: dict[str, Any] = {"watermark": job["watermark"]}
                 if supports_multi_ref:
