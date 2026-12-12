@@ -129,6 +129,7 @@ export function FullLibrary({
     ?? null, [assets, catalogById, inspectedId]);
 
   const availableWidth = Math.max(340, viewportWidth - 30);
+  const compactScroll = scrollTop > 36;
   const columns = Math.max(2, Math.min(9, Math.floor(availableWidth / tileSize)));
   const focusIdx = useMemo(() => (focusedId ? visible.findIndex((a) => a.id === focusedId) : -1), [focusedId, visible]);
 
@@ -340,12 +341,10 @@ export function FullLibrary({
           <div className="ark-library-sidebar-foot"><Info size={15}/><span>Right-click any image → Select to enter multi-select mode.</span></div>
         </nav>
 
-        <main className="ark-library-main">
+        <main className={`ark-library-main ${compactScroll ? 'is-scrolled' : ''}`}>
           <div className="ark-library-workhead">
             <div>
-              <span className="section-kicker">VISUAL ASSET WORKSPACE</span>
               <h1>{specialSpace === 'scratchpad' ? 'Scratchpad' : specialSpace === 'trash' ? 'Garbage Bin' : collection ?? model ?? views.find((view) => view.id === scope)?.label}</h1>
-              <p>{specialSpace === 'trash' ? 'Isolated from the main studio. Empty permanently or select to restore.' : specialSpace === 'scratchpad' ? 'Temporary staging area hidden from main views.' : 'Browse visually, inspect metadata, and send images straight into your studio.'}</p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               {specialSpace === 'trash' && trashAssets.length > 0 && (
@@ -364,7 +363,7 @@ export function FullLibrary({
 
           <div className="ark-library-tools">
             <label className="ark-library-global-search">
-              <Search size={17}/>
+              <Search size={16}/>
               <input type="search" placeholder="Search images, prompts or tag:…" aria-label="Search Full Library" value={search} onChange={(event) => setSearch(event.target.value)}/>
               {search && <button type="button" title="Clear search" aria-label="Clear search" onClick={() => setSearch('')}><X size={15}/></button>}
             </label>
@@ -413,6 +412,19 @@ export function FullLibrary({
                 <Layers size={14} /> Stacks
               </button>
             </div>
+            {compactScroll && (
+              <button
+                type="button"
+                className="ark-library-inspector-toggle is-compact"
+                title={inspectorOpen ? 'Hide details' : 'Show details'}
+                onClick={() => {
+                  if (!inspectorOpen && !selected) setInspectedId(visible[0]?.id ?? null);
+                  setInspectorOpen((open) => !open);
+                }}
+              >
+                <Info size={15}/>
+              </button>
+            )}
           </div>
 
           <div className="ark-library-grid-summary">
