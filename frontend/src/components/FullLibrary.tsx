@@ -29,6 +29,7 @@ interface FullLibraryProps {
   onEmptyTrash: () => void;
   onClose: () => void;
   onSelect: (id: string) => void;
+  onSetMain?: (id: string) => void;
   onCompare: (id: string) => void;
   onAddReference: (id: string) => void;
   onToggleKeeper: (id: string) => void;
@@ -54,7 +55,7 @@ const GAP = 6;
 export function FullLibrary({
   assets, scratchpadAssets, trashAssets, activeId, initialInspectId,
   selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect, onSpaceChange, onEmptyTrash, onClose,
-  onSelect, onCompare, onAddReference, onToggleKeeper,
+  onSelect, onSetMain, onCompare, onAddReference, onToggleKeeper,
   onDelete, onImport, onToast, onSaveTags, vaultCategories,onSaveVaultCategory, onOpenPatchStudio,
 }: FullLibraryProps) {
   const [scope, setScope] = useState<LibraryScope>('all');
@@ -545,7 +546,7 @@ export function FullLibrary({
         <AssetActionMenu
           asset={menuAsset} position={menu} onDismiss={dismissMenu}
           onSelect={onStartMultiSelect}
-          onOpen={openWorkspace} onInspect={inspect}
+          onOpen={openWorkspace} onSetMain={onSetMain ? (id) => { onSetMain(id); onClose(); } : undefined} onInspect={inspect}
           onCompare={compareAsset} onAddReference={sendReference}
           onToggleKeeper={toggleKeeper} onDelete={deletePreview} onToast={onToast} onSaveTags={onSaveTags}
           onOpenPatchStudio={onOpenPatchStudio}

@@ -16,6 +16,7 @@ interface GalleryProps {
   onToggleSelect: (id: string) => void;
   onStartMultiSelect: (id: string) => void;
   onSelect: (id: string) => void;
+  onSetMain?: (id: string) => void;
   onInspect: (id: string) => void;
   onOpenFullLibrary: () => void;
   onCollapse: () => void;
@@ -35,7 +36,7 @@ interface GalleryProps {
  */
 export function Gallery({
   assets, activeId, selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect,
-  onSelect, onInspect, onOpenFullLibrary, onCollapse,
+  onSelect, onSetMain, onInspect, onOpenFullLibrary, onCollapse,
   onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast, onSaveTags, onOpenPatchStudio,
 }: GalleryProps) {
   const [search, setSearch] = useState('');
@@ -153,7 +154,7 @@ export function Gallery({
         <AssetActionMenu
           asset={menuAsset} position={menu} onDismiss={dismissMenu}
           onSelect={onStartMultiSelect}
-          onOpen={onSelect} onInspect={onInspect}
+          onOpen={onSelect} onSetMain={onSetMain} onInspect={onInspect}
           onCompare={onCompare} onAddReference={onAddReference}
           onToggleKeeper={onToggleKeeper} onDelete={onDelete} onToast={onToast} onSaveTags={onSaveTags}
           onOpenPatchStudio={onOpenPatchStudio}

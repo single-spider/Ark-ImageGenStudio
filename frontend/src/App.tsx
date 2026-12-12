@@ -112,6 +112,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   const [fullLibraryOpen, setFullLibraryOpen] = useState(false);
   const [libraryInspectId, setLibraryInspectId] = useState<string | null>(null);
   const [branchOriginId, setBranchOriginId] = useState<string | null>(null);
+  const [extraId, setExtraId] = useState<string>('');
 
   const activeAsset = assets.find((asset) => asset.id === activeId) ?? assets[0] ?? {
     ...mockAssets[0], id: 'empty-library', src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', thumb: '', title: 'No images in library', prompt: '', seed: 0, keeper: false,
@@ -373,6 +374,12 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     setBranchOriginId(null);
   }
 
+  function openExtraAsset(id: string) {
+    setExtraId(id);
+    setTab('extra');
+    setTool('pan');
+  }
+
   function compareWith(id: string) {
     const choice = id === activeId
       ? (lineage.find((asset) => asset.id !== activeId) ?? assets.find((asset) => asset.id !== activeId))
@@ -443,6 +450,13 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   function addAsReference(id: string) {
     const asset = assets.find(item => item.id === id);
     if (!asset) return;
+    const existing = references.find(r => r.assetId === asset.id || r.src === asset.src);
+    if (existing) {
+      setReferences(current => current.map(r => r.id === existing.id ? { ...r, enabled: true } : r));
+      setReferencePreviewId(existing.id);
+      toast('Pinned as reference', asset.title);
+      return;
+    }
     if (references.length >= (SEEDREAM_MODELS[model]?.max_reference_images ?? 10)) {
       toast('Reference limit reached', 'Remove an attachment before adding another.');
       return;
@@ -450,7 +464,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     const refId = 'ref-' + crypto.randomUUID();
     attachReference(refId, asset.src, asset.id);
     setReferencePreviewId(refId);
-    toast('Added to reference', asset.title);
+    toast('Pinned to reference', asset.title);
   }
 
   async function saveVaultCategory(id:string,category:string|null){
@@ -714,7 +728,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
           canvas={<Workspace onSaveTags={saveAssetTags}
             assets={assets} activeAsset={activeAsset} compareAsset={compareAsset} referenceAsset={referenceAsset}
             generating={generating} generationModel={generationModel}
-            tab={tab} tool={tool} zoom={zoom} onTabChange={setTab} onToolChange={setTool}
+            tab={tab} tool={tool} zoom={zoom} extraId={extraId} onExtraIdChange={setExtraId} onTabChange={setTab} onToolChange={setTool}
             onZoomChange={setZoom} onSelectAsset={selectAsset}
             lineage={visibleLineage} lineageCount={lineage.length}
             onCompareAsset={compareWith} onBranchAsset={branchFrom}
@@ -777,7 +791,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             multiSelectMode={multiSelectMode}
             onToggleSelect={toggleSelectId}
             onStartMultiSelect={startMultiSelect}
-            onSelect={selectAsset}
+            onSelect={openExtraAsset}
+            onSetMain={selectAsset}
             onInspect={(id) => openFullLibrary(id)}
             onOpenFullLibrary={() => openFullLibrary()}
             onCollapse={() => setMiniLibraryOpen(false)}
@@ -815,7 +830,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
           onSpaceChange={setFullLibSpace}
           onEmptyTrash={() => { void handleEmptyTrash(); }}
           onClose={closeFullLibrary}
-          onSelect={selectAsset}
+          onSelect={openExtraAsset}
+          onSetMain={selectAsset}
           onCompare={compareWith}
           onAddReference={addAsReference}
           onToggleKeeper={toggleKeeper}

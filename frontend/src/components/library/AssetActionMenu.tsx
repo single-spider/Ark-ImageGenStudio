@@ -2,7 +2,7 @@ import {useAssetTags} from '../../lib/asset-tags';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Layers, Trash2, X } from 'lucide-react';
+import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Layers, Pin, Trash2, X } from 'lucide-react';
 import type { StudioAsset } from '../../types/studio';
 
 export interface AssetMenuTarget {
@@ -20,6 +20,7 @@ interface AssetActionMenuProps {
   onOpenPatchStudio?: (id: string) => void;
   canvasActions?: {copy:()=>void;save:()=>void;extra:()=>void;paste:()=>void};
   onOpen: (id: string) => void;
+  onSetMain?: (id: string) => void;
   onInspect: (id: string) => void;
   onCompare: (id: string) => void;
   onAddReference: (id: string) => void;
@@ -29,7 +30,7 @@ interface AssetActionMenuProps {
 }
 
 export function AssetActionMenu({
-  asset, position, onDismiss, onSelect, onOpen, onInspect, onCompare, canvasActions,
+  asset, position, onDismiss, onSelect, onOpen, onSetMain, onInspect, onCompare, canvasActions,
   onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags, onOpenPatchStudio,
 }: AssetActionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -119,13 +120,16 @@ export function AssetActionMenu({
       {onSelect && (
         <button type="button" role="menuitem" onClick={() => act(() => onSelect(asset.id))}><CheckSquare size={15}/> Select (Multi-select)</button>
       )}
-      <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in workspace</button>
+      <button type="button" role="menuitem" onClick={() => act(() => onOpen(asset.id))}><Images size={15}/> Open in Extra image</button>
+      {onSetMain && (
+        <button type="button" role="menuitem" onClick={() => act(() => onSetMain(asset.id))}><Images size={15}/> Set as Main image</button>
+      )}
       {onOpenPatchStudio && (
         <button type="button" role="menuitem" onClick={() => act(() => onOpenPatchStudio(asset.id))}><Layers size={15}/> Open in Patch Studio</button>
       )}
       <button type="button" role="menuitem" onClick={() => act(() => onInspect(asset.id))}><Images size={15}/> Asset details</button>
       <button type="button" role="menuitem" onClick={() => act(() => onCompare(asset.id))}><GitCompareArrows size={15}/> Compare with main</button>
-      <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><ImagePlus size={15}/> Send to reference</button>
+      <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><Pin size={15}/> Pin to reference</button>
       <button type="button" role="menuitem" onClick={() => act(() => onToggleKeeper(asset.id))}><Bookmark size={15}/> {asset.keeper ? 'Remove Keeper' : 'Mark as Keeper'}</button>
       <button type="button" role="menuitem" onClick={() => { onDismiss(); void copyPrompt(); }}><Copy size={15}/> Copy prompt</button>
       <div className="ark-asset-menu-sep" />
