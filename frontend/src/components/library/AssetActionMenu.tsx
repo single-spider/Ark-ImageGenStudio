@@ -2,7 +2,7 @@ import {useAssetTags} from '../../lib/asset-tags';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, CheckSquare, Copy, GitCompareArrows, ImagePlus, Images, Layers, Pin, Trash2, X } from 'lucide-react';
+import { Bookmark, Check, CheckSquare, ChevronRight, Copy, FolderPlus, GitCompareArrows, ImagePlus, Images, Layers, Pin, Trash2, X } from 'lucide-react';
 import type { StudioAsset } from '../../types/studio';
 
 export interface AssetMenuTarget {
@@ -17,6 +17,8 @@ interface AssetActionMenuProps {
   onDismiss: () => void;
   onSelect?: (id: string) => void;
   onSaveTags?: (id:string,tags:string[])=>Promise<void>;
+  vaultCategories?: Array<{ id: string; name: string; color: string }>;
+  onSaveVaultCategory?: (id: string, category: string | null) => Promise<void>;
   onOpenPatchStudio?: (id: string) => void;
   canvasActions?: {copy:()=>void;save:()=>void;extra:()=>void;paste:()=>void};
   onOpen: (id: string) => void;
@@ -31,12 +33,14 @@ interface AssetActionMenuProps {
 
 export function AssetActionMenu({
   asset, position, onDismiss, onSelect, onOpen, onSetMain, onInspect, onCompare, canvasActions,
-  onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags, onOpenPatchStudio,
+  onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags, vaultCategories, onSaveVaultCategory, onOpenPatchStudio,
 }: AssetActionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const tags=useAssetTags(s=>s.byAsset[asset.id]);
   const setTags=useAssetTags(s=>s.setTags);
   const [editingTags,setEditingTags]=useState(false);
+  const [addingTo, setAddingTo] = useState(false);
+  const [savingVault, setSavingVault] = useState(false);
   const [savingTags,setSavingTags]=useState(false);
   const [tagText,setTagText]=useState((tags??[]).join(', '));
   const originalFocus = useRef<HTMLElement | null>(null);
@@ -130,6 +134,56 @@ export function AssetActionMenu({
       <button type="button" role="menuitem" onClick={() => act(() => onInspect(asset.id))}><Images size={15}/> Asset details</button>
       <button type="button" role="menuitem" onClick={() => act(() => onCompare(asset.id))}><GitCompareArrows size={15}/> Compare with main</button>
       <button type="button" role="menuitem" onClick={() => act(() => onAddReference(asset.id))}><Pin size={15}/> Pin to reference</button>
+      {onSaveVaultCategory && vaultCategories && vaultCategories.length > 0 && (
+        <>
+          <button type="button" role="menuitem" aria-expanded={addingTo} onClick={() => setAddingTo((v) => !v)}>
+            <FolderPlus size={15}/> Add to{asset.vaultCategory ? ` (${asset.vaultCategory})` : '…'}
+            <ChevronRight size={13} style={{ marginLeft: 'auto', transform: addingTo ? 'rotate(90deg)' : undefined, transition: 'transform .14s' }} />
+          </button>
+          {addingTo && (
+            <div style={{ display: 'grid', gap: 2, padding: '4px 6px 6px 18px', borderLeft: '2px solid rgba(255,255,255,0.12)', marginLeft: 10 }}>
+              {vaultCategories.map((cat) => {
+                const active = asset.vaultCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={savingVault}
+                    onClick={() => {
+                      setSavingVault(true);
+                      void onSaveVaultCategory(asset.id, active ? null : cat.id)
+                        .then(() => onDismiss())
+                        .finally(() => setSavingVault(false));
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}
+                  >
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: cat.color, flexShrink: 0 }} />
+                    <span style={{ flex: 1, textAlign: 'left' }}>{cat.name}</span>
+                    {active && <Check size={12} />}
+                  </button>
+                );
+              })}
+              {asset.vaultCategory && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={savingVault}
+                  onClick={() => {
+                    setSavingVault(true);
+                    void onSaveVaultCategory(asset.id, null)
+                      .then(() => onDismiss())
+                      .finally(() => setSavingVault(false));
+                  }}
+                  style={{ fontSize: 11, opacity: 0.75 }}
+                >
+                  Remove from Vault
+                </button>
+              )}
+            </div>
+          )}
+        </>
+      )}
       <button type="button" role="menuitem" onClick={() => act(() => onToggleKeeper(asset.id))}><Bookmark size={15}/> {asset.keeper ? 'Remove Keeper' : 'Mark as Keeper'}</button>
       <button type="button" role="menuitem" onClick={() => { onDismiss(); void copyPrompt(); }}><Copy size={15}/> Copy prompt</button>
       <div className="ark-asset-menu-sep" />

@@ -561,6 +561,7 @@ export function FullLibrary({
           onOpen={openWorkspace} onSetMain={onSetMain ? (id) => { onSetMain(id); onClose(); } : undefined} onInspect={inspect}
           onCompare={compareAsset} onAddReference={sendReference}
           onToggleKeeper={toggleKeeper} onDelete={deletePreview} onToast={onToast} onSaveTags={onSaveTags}
+          vaultCategories={vaultCategories} onSaveVaultCategory={onSaveVaultCategory}
           onOpenPatchStudio={onOpenPatchStudio}
         />
       )}

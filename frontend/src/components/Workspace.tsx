@@ -35,6 +35,8 @@ interface WorkspaceProps {
   onImportEdited: (file:File,parentId?:string)=>void;
   onAttachEdited: (file:File)=>void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
+  vaultCategories?: Array<{ id: string; name: string; color: string }>;
+  onSaveVaultCategory?: (id: string, category: string | null) => Promise<void>;
   onOpenPatchStudio?: (id: string) => void;
   onToast: (message: string, detail?: string) => void;
 }
@@ -42,7 +44,7 @@ interface WorkspaceProps {
 
 const tabs:Array<{id:WorkspaceTab;label:string}>=[{id:'main',label:'Main image'},{id:'reference',label:'Reference image'},{id:'extra',label:'Extra image'}];
 const tools=[{id:'pan',label:'Pan image',Icon:Hand},{id:'inspect',label:'Detail lens',Icon:ScanSearch},{id:'compare',label:'Compare images',Icon:GitCompareArrows},{id:'mask',label:'Paint mask',Icon:Brush},{id:'crop',label:'Crop and transform',Icon:Crop},{id:'adjust',label:'Image adjustments',Icon:SlidersHorizontal}] as const;
-export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,extraId:controlledExtraId,onExtraIdChange,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags,onOpenPatchStudio}:WorkspaceProps){
+export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,extraId:controlledExtraId,onExtraIdChange,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags,vaultCategories,onSaveVaultCategory,onOpenPatchStudio}:WorkspaceProps){
  const stageRef=useRef<HTMLDivElement>(null),commands=useRef<CanvasCommands|null>(null);
  const [localExtraId,setLocalExtraId]=useState(''),[boardOpen,setBoardOpen]=useState(false),[iterationsOpen,setIterationsOpen]=useState(false);
  const extraId=controlledExtraId??localExtraId;
@@ -102,7 +104,7 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
 
  <button type="button" title="Fullscreen" aria-label="Fullscreen" onClick={()=>{if(document.fullscreenElement)void document.exitFullscreen();else void stageRef.current?.parentElement?.requestFullscreen?.();}}><Expand size={17}/></button>
  </ArkCanvasToolbar></div>}
- {context&&sourceInLibrary&&<AssetActionMenu asset={source} position={context} onDismiss={dismissContext} onOpen={(id)=>{setExtraId(id);onTabChange('extra');onToolChange('pan');}} onSetMain={onSelectAsset} onInspect={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels].filter(Boolean).join(' · '))} onCompare={onCompareAsset} onAddReference={onSendToReference} onToggleKeeper={onToggleKeeper} onDelete={onDeleteAsset} onToast={onToast} onSaveTags={onSaveTags} onOpenPatchStudio={onOpenPatchStudio}
+ {context&&sourceInLibrary&&<AssetActionMenu asset={source} position={context} onDismiss={dismissContext} onOpen={(id)=>{setExtraId(id);onTabChange('extra');onToolChange('pan');}} onSetMain={onSelectAsset} onInspect={()=>onToast(source.title,[source.model,source.ratio,source.exactPixels].filter(Boolean).join(' · '))} onCompare={onCompareAsset} onAddReference={onSendToReference} onToggleKeeper={onToggleKeeper} onDelete={onDeleteAsset} onToast={onToast} onSaveTags={onSaveTags} vaultCategories={vaultCategories} onSaveVaultCategory={onSaveVaultCategory} onOpenPatchStudio={onOpenPatchStudio}
   canvasActions={{copy:()=>commands.current?.copy(),save:()=>commands.current?.save(),extra:()=>{setExtraId(source.id);onTabChange('extra');onToolChange('pan');},paste:()=>{void readClipboardImage().then(f=>f?onImportEdited(f):onToast('Clipboard contains no image')).catch(()=>onToast('Clipboard unavailable','Focus the canvas and use Ctrl+V or import a file.'));}}}/>}
  </div></section>;
 }

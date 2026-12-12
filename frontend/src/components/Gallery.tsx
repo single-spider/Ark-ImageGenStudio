@@ -26,6 +26,8 @@ interface GalleryProps {
   onDelete: (id: string) => void;
   onImport: (file: File) => void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
+  vaultCategories?: Array<{ id: string; name: string; color: string }>;
+  onSaveVaultCategory?: (id: string, category: string | null) => Promise<void>;
   onOpenPatchStudio?: (id: string) => void;
   onToast: (message: string, detail?: string) => void;
 }
@@ -37,7 +39,7 @@ interface GalleryProps {
 export function Gallery({
   assets, activeId, selectedIds, multiSelectMode, onToggleSelect, onStartMultiSelect,
   onSelect, onSetMain, onInspect, onOpenFullLibrary, onCollapse,
-  onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast, onSaveTags, onOpenPatchStudio,
+  onToggleKeeper, onCompare, onAddReference, onDelete, onImport, onToast, onSaveTags, vaultCategories, onSaveVaultCategory, onOpenPatchStudio,
 }: GalleryProps) {
   const [search, setSearch] = useState('');
   const tags=useAssetTags(s=>s.byAsset);
@@ -157,6 +159,7 @@ export function Gallery({
           onOpen={onSelect} onSetMain={onSetMain} onInspect={onInspect}
           onCompare={onCompare} onAddReference={onAddReference}
           onToggleKeeper={onToggleKeeper} onDelete={onDelete} onToast={onToast} onSaveTags={onSaveTags}
+          vaultCategories={vaultCategories} onSaveVaultCategory={onSaveVaultCategory}
           onOpenPatchStudio={onOpenPatchStudio}
         />
       )}

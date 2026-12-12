@@ -725,7 +725,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         </header>
 
         <ArkWorkspaceGrid controlsOpen={controlsOpen} libraryOpen={miniLibraryOpen} initialSide={miniLibrarySide} editing={layoutEditing} resetToken={layoutReset}
-          canvas={<Workspace onSaveTags={saveAssetTags}
+          canvas={<Workspace onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
             assets={assets} activeAsset={activeAsset} compareAsset={compareAsset} referenceAsset={referenceAsset}
             generating={generating} generationModel={generationModel}
             tab={tab} tool={tool} zoom={zoom} extraId={extraId} onExtraIdChange={setExtraId} onTabChange={setTab} onToolChange={setTool}
@@ -785,7 +785,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onResolutionChange={setResolution} onSeedChange={setSeed}
             onCreativityChange={setCreativity} onGenerate={() => { void generate(); }} onToast={toast}
           />}
-          library={<Gallery onSaveTags={saveAssetTags}
+          library={<Gallery onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
             assets={assets} activeId={activeId}
             selectedIds={selectedIds}
             multiSelectMode={multiSelectMode}
