@@ -47,6 +47,14 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
   const [maskVersion, setMaskVersion] = useState(0);
   const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
+
+  const flashStatus = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    setStatusMsg({ text, tone });
+    if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setStatusMsg(null), 4000);
+  }, []);
 
   const canvasHandleRef = useRef<PatchCanvasHandle | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -247,13 +255,20 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
   }
 
   async function copyMasked(mode: 'blackout' | 'transparent') {
-    if (!sourceLoad.image || !session) return;
+    if (!sourceLoad.image || !session) {
+      flashStatus('Image still loading', 'err');
+      return;
+    }
     if (!sourceLoad.readable) {
+      flashStatus('CORS blocked pixel read — update Firefox bridge (install.ps1) or use local app', 'err');
       onToast('Image pixel access blocked (CORS)', 'Re-run native_bridge/install.ps1 for Firefox Bridge or use the local app.');
       return;
     }
     const activeMask = buildHardExportMask();
-    if (!activeMask) return;
+    if (!activeMask) {
+      flashStatus('Draw a region first', 'err');
+      return;
+    }
     const img = sourceLoad.image;
     const fill = session.blackoutFill;
     try {
@@ -262,25 +277,36 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
         const masked = renderMaskedSource(img, activeMask, mode, fill);
         return canvasToPngBlob(masked);
       });
+      const label = mode === 'blackout' ? `Copied 100% blackout (${sourceW}×${sourceH})` : `Copied cutout (${sourceW}×${sourceH})`;
+      flashStatus(label, 'ok');
       onToast(
         mode === 'blackout' ? '100% blackout image copied' : 'Transparent cutout copied',
         `${sourceW}×${sourceH} PNG (hard edges)`,
       );
     } catch (err) {
+      flashStatus(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 'err');
       onToast('Clipboard copy failed', String(err));
     }
   }
 
   async function copyCroppedRegion() {
-    if (!sourceLoad.image || !session) return;
+    if (!sourceLoad.image || !session) {
+      flashStatus('Image still loading', 'err');
+      return;
+    }
     if (!sourceLoad.readable) {
+      flashStatus('CORS blocked pixel read — update Firefox bridge (install.ps1) or use local app', 'err');
       onToast('Image pixel access blocked (CORS)', 'Re-run native_bridge/install.ps1 for Firefox Bridge or use the local app.');
       return;
     }
     const activeMask = buildHardExportMask();
-    if (!activeMask) return;
+    if (!activeMask) {
+      flashStatus('Draw a region first', 'err');
+      return;
+    }
     const cropBox = computeActiveBounds(activeMask, session.cropPaddingPct);
     if (!cropBox) {
+      flashStatus('No active region to crop', 'err');
       onToast('No active region to crop');
       return;
     }
@@ -292,11 +318,13 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
         return canvasToPngBlob(cropped);
       });
       setActiveCropBox(cropBox);
+      flashStatus(`Copied tight crop (${cropBox.width}×${cropBox.height})`, 'ok');
       onToast(
         'Cropped region copied',
         `${cropBox.width}×${cropBox.height} — pasted patch will auto-snap here`,
       );
     } catch (err) {
+      flashStatus(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 'err');
       onToast('Clipboard copy failed', String(err));
     }
   }
@@ -899,6 +927,11 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
             <button type="button" onClick={() => void quickPastePatch()}>
               <ClipboardPaste size={14} /> Paste patch
             </button>
+            {statusMsg && (
+              <span className={`ark-patch-status-pill is-${statusMsg.tone}`} role="status">
+                {statusMsg.text}
+              </span>
+            )}
           </div>
           <div className="ark-patch-footer-group">
             <button type="button" onClick={handleApplyPatch} disabled={!patchLoad.image}>

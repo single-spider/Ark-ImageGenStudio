@@ -171,7 +171,7 @@
 .ark-canvas-overlay-tools .ark-canvas-context .ark-canvas-toolbar-group { flex-direction:row;border:0; }
 .ark-workspace-grid .canvas-iteration-drawer { bottom:16px;right:66px; }
 .ark-app .ark-global-dock { position:fixed;z-index:90;bottom:12px; }
-.ark-app .studio-toast { z-index:100; }
+.ark-app .studio-toast { z-index:2000; }
 @media(max-height:780px) { .ark-canvas-overlay-tools .ark-canvas-toolbar { gap:1px;padding:4px; } .ark-canvas-overlay-tools .ark-canvas-toolbar button { height:26px; } }
 
 /* Review pass: adapt the existing details to actual panel dimensions. */

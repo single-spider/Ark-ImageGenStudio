@@ -760,6 +760,30 @@
   font-weight: 700;
 }
 
+.ark-patch-footer button:active:not(:disabled),
+.ark-patch-export-grid button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ark-patch-status-pill {
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+  max-width: 380px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ark-patch-status-pill.is-err {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
 .ark-patch-footer button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
