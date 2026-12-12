@@ -67,6 +67,8 @@ class DesktopApi:
 
 def main() -> None:
     dev_mode = "--dev" in sys.argv
+    debug_mode = dev_mode or ("--debug" in sys.argv)
+    browser_mode = "--browser" in sys.argv
     token = secrets.token_urlsafe(32)
     os.environ["ARK_V2_TOKEN"] = token
     os.environ.pop("SSLKEYLOGFILE", None)
@@ -104,6 +106,20 @@ def main() -> None:
         if dev_mode
         else f"http://127.0.0.1:{port}/?session={token}&token={token}"
     )
+    print(f"Ark Studio v2 listening at {url}", flush=True)
+
+    if browser_mode:
+        import webbrowser
+        webbrowser.open(url)
+        try:
+            while worker.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+        server.should_exit = True
+        worker.join(timeout=5)
+        sock.close()
+        return
 
     api = DesktopApi()
     state = data_dir()
@@ -121,7 +137,7 @@ def main() -> None:
     api.attach(window)
     webview.start(
         gui="edgechromium",
-        debug=dev_mode,
+        debug=debug_mode,
         private_mode=True,
         storage_path=str(state / "webview2_v2"),
     )
