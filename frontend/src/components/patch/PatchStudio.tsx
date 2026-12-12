@@ -33,7 +33,7 @@ const MAX_UNDO = 25;
 
 export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps) {
   const {
-    open, session, close, addReferenceAsset, removeReferenceAsset,
+    open, session, close, setMaskDataUrl, addReferenceAsset, removeReferenceAsset,
     setPatchAsset, setPatchDataUrl, setMaskMode, setPreviewDim, setBlackoutFill,
     setFeather, setBrush, setCropPaddingPct, setActiveCropBox,
     setFitMode, setTransform, setStatus, resetPatchPlacement,
@@ -58,6 +58,7 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
 
   const canvasHandleRef = useRef<PatchCanvasHandle | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const maskOwnerRef = useRef<string | null>(null);
   const undoStackRef = useRef<ImageData[]>([]);
   const redoStackRef = useRef<ImageData[]>([]);
   const [historyMeta, setHistoryMeta] = useState({ undo: 0, redo: 0 });
@@ -87,19 +88,58 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
   const patchW = patchLoad.image?.naturalWidth || patchLoad.image?.width || 0;
   const patchH = patchLoad.image?.naturalHeight || patchLoad.image?.height || 0;
 
-  // Initialize / reset offscreen mask canvas whenever source image changes
+  const persistMaskSnapshot = useCallback(() => {
+    const mc = maskCanvasRef.current;
+    if (!mc) return;
+    try {
+      setMaskDataUrl(maskHasPixels(mc) ? mc.toDataURL('image/png') : undefined);
+    } catch {
+      // Ignore serialization errors
+    }
+  }, [setMaskDataUrl]);
+
+  const handleMaskChanged = useCallback(() => {
+    setMaskVersion((v) => v + 1);
+    persistMaskSnapshot();
+  }, [persistMaskSnapshot]);
+
+  const minimizePatchStudio = useCallback(() => {
+    persistMaskSnapshot();
+    close();
+    onToast('Patch Studio WIP saved', 'Click Resume Patch in the top bar anytime.');
+  }, [close, onToast, persistMaskSnapshot]);
+
+  // Initialize offscreen mask canvas ONLY when switching to a different source image/dimensions
+  // (never wipe the mask when closing & reopening on the same image!)
   useEffect(() => {
-    if (!open || !sourceW || !sourceH) return;
+    if (!sourceAsset?.id || !sourceW || !sourceH) return;
+    const ownerKey = `${sourceAsset.id}:${sourceW}x${sourceH}`;
+    if (maskCanvasRef.current && maskOwnerRef.current === ownerKey) {
+      return;
+    }
     const c = document.createElement('canvas');
     c.width = sourceW;
     c.height = sourceH;
     maskCanvasRef.current = c;
+    maskOwnerRef.current = ownerKey;
     undoStackRef.current = [];
     redoStackRef.current = [];
     setHistoryMeta({ undo: 0, redo: 0 });
-    setMaskVersion((v) => v + 1);
     setViewMode('mask');
-  }, [open, sourceAsset?.id, sourceW, sourceH]);
+
+    if (session?.maskDataUrl) {
+      const saved = new Image();
+      saved.onload = () => {
+        if (maskOwnerRef.current !== ownerKey || !maskCanvasRef.current) return;
+        const ctx = maskCanvasRef.current.getContext('2d');
+        ctx?.drawImage(saved, 0, 0, sourceW, sourceH);
+        setMaskVersion((v) => v + 1);
+      };
+      saved.src = session.maskDataUrl;
+    } else {
+      setMaskVersion((v) => v + 1);
+    }
+  }, [session?.maskDataUrl, sourceAsset?.id, sourceW, sourceH]);
 
   const pushUndoSnapshot = useCallback(() => {
     const mc = maskCanvasRef.current;
@@ -120,8 +160,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
     redoStackRef.current.push(current);
     ctx.putImageData(prev, 0, 0);
     setHistoryMeta({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
-    setMaskVersion((v) => v + 1);
-  }, []);
+    handleMaskChanged();
+  }, [handleMaskChanged]);
 
   const handleRedo = useCallback(() => {
     const mc = maskCanvasRef.current;
@@ -132,8 +172,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
     undoStackRef.current.push(current);
     ctx.putImageData(next, 0, 0);
     setHistoryMeta({ undo: undoStackRef.current.length, redo: redoStackRef.current.length });
-    setMaskVersion((v) => v + 1);
-  }, []);
+    handleMaskChanged();
+  }, [handleMaskChanged]);
 
   const handleClearMask = useCallback(() => {
     const mc = maskCanvasRef.current;
@@ -142,8 +182,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
     pushUndoSnapshot();
     ctx.clearRect(0, 0, mc.width, mc.height);
     setActiveCropBox(null);
-    setMaskVersion((v) => v + 1);
-  }, [pushUndoSnapshot, setActiveCropBox]);
+    handleMaskChanged();
+  }, [handleMaskChanged, pushUndoSnapshot, setActiveCropBox]);
 
   // Rebuild live composite preview ONLY when patch/settings change or a stroke finishes (maskVersion)
   useEffect(() => {
@@ -179,7 +219,7 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        close();
+        minimizePatchStudio();
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -239,7 +279,7 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onWindowPaste);
     };
-  }, [close, handleRedo, handleUndo, onToast, open, session, setBrush, setPatchDataUrl]);
+  }, [handleRedo, handleUndo, minimizePatchStudio, onToast, open, session, setBrush, setPatchDataUrl]);
 
   if (!open || !session || !sourceAsset) return null;
 
@@ -423,9 +463,6 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       role="dialog"
       aria-modal="true"
       aria-label="Patch Studio"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
     >
       <div className="ark-patch-shell">
         <header className="ark-patch-header">
@@ -503,7 +540,7 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
                 <Maximize2 size={13} />
               </button>
             </div>
-            <button type="button" className="ark-patch-close-btn" onClick={close} aria-label="Close Patch Studio">
+            <button type="button" className="ark-patch-close-btn" onClick={minimizePatchStudio} aria-label="Close Patch Studio" title="Minimize Patch Studio (WIP kept)">
               <X size={16} />
             </button>
           </div>
@@ -613,7 +650,7 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
             brushHardness={session.brushHardness}
             activeCropBox={session.activeCropBox}
             onMaskStrokeStart={pushUndoSnapshot}
-            onMaskChange={() => setMaskVersion((v) => v + 1)}
+            onMaskChange={handleMaskChanged}
             onZoomChange={setZoomPct}
             canvasRef={canvasHandleRef}
           />

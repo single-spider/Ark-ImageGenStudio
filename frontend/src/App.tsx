@@ -475,6 +475,9 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   }
 
   const openPatchStudio = usePatchStudio((s) => s.openForAsset);
+  const reopenPatchStudio = usePatchStudio((s) => s.reopen);
+  const patchOpen = usePatchStudio((s) => s.open);
+  const hasPatchWip = usePatchStudio((s) => Boolean(s.session));
 
   async function savePatchVariant(file: File, sourceAssetId: string, referenceAssetId?: string) {
     const refTags = referenceAssetId ? (useAssetTags.getState().byAsset[referenceAssetId] ?? []) : [];
@@ -688,6 +691,17 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
               {layoutEditing ? <Lock size={16}/> : <LayoutDashboard size={16}/>}<span>{layoutEditing ? 'Done' : 'Layout'}</span>
             </button>
             {layoutEditing && <button type="button" className="ark-topbar-library-button" aria-label="Reset workspace layout" title="Reset the current workspace layout" onClick={() => setLayoutReset((value) => value + 1)}><RotateCcw size={15}/></button>}
+            {hasPatchWip && !patchOpen && (
+              <button
+                type="button"
+                className="ark-topbar-library-button active"
+                title="Resume your work-in-progress Patch Studio session"
+                aria-label="Resume Patch Studio"
+                onClick={() => reopenPatchStudio()}
+              >
+                <Sparkles size={15}/><span>Resume Patch</span>
+              </button>
+            )}
           </div>
           <div className="topbar-spacer" />
           <div className="theme-selector"><Palette size={15} /><select aria-label="Color theme" value={theme} onChange={(event) => setTheme(event.target.value as StudioTheme)}><option value="slate">Slate</option><option value="nocturne">Forest (legacy)</option><option value="mineral">Mineral</option><option value="ember">Ember</option><option value="graphite">Graphite</option><option value="graphite-black">Graphite Black</option></select><ChevronDown size={12} /></div>

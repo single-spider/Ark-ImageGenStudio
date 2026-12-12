@@ -17,6 +17,7 @@ export interface PatchSession {
   id: string;
   sourceAssetId: string;
   referenceAssetIds: string[];
+  maskDataUrl?: string;
   patchAssetId?: string;
   patchDataUrl?: string;
   maskMode: MaskMode;
@@ -42,7 +43,9 @@ interface PatchStudioState {
   open: boolean;
   session: PatchSession | null;
   openForAsset: (assetId: string) => void;
+  reopen: () => void;
   close: () => void;
+  setMaskDataUrl: (dataUrl?: string) => void;
   addReferenceAsset: (assetId: string) => void;
   removeReferenceAsset: (assetId: string) => void;
   setPatchAsset: (assetId?: string) => void;
@@ -108,7 +111,10 @@ export const usePatchStudio = create<PatchStudioState>()(
           next.referenceAssetIds = refs;
           return { open: true, session: next };
         }),
+      reopen: () => set((state) => (state.session ? { open: true } : state)),
       close: () => set({ open: false }),
+      setMaskDataUrl: (maskDataUrl) =>
+        set((state) => (state.session ? { session: { ...state.session, maskDataUrl } } : state)),
       addReferenceAsset: (assetId) =>
         set((state) => {
           if (!state.session) return state;
@@ -204,7 +210,11 @@ export const usePatchStudio = create<PatchStudioState>()(
           ? {
               ...state.session,
               patchDataUrl: undefined,
-              activeCropBox: null,
+              // Keep compact mask PNG (<200KB) persisted across reloads
+              maskDataUrl:
+                state.session.maskDataUrl && state.session.maskDataUrl.length < 250_000
+                  ? state.session.maskDataUrl
+                  : undefined,
             }
           : null,
       }),
