@@ -304,6 +304,32 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     );
   }
 
+  async function assignSelectedToVault(category: string | null) {
+    if (!selectedIds.length) return;
+    const ids = [...selectedIds];
+    const idSet = new Set(ids);
+
+    setAssets((current) =>
+      current.map((a) => (idSet.has(a.id) ? { ...a, vaultCategory: category } : a)),
+    );
+    clearMultiSelect();
+
+    if (backend) {
+      try {
+        await backend.batchPatch(
+          category ? { ids, vault_category: category } : { ids, clear_vault: true },
+        );
+        await refreshBackendAssets(false);
+      } catch (err) {
+        toast('Batch vault update failed', String(err));
+        await refreshBackendAssets(false);
+        return;
+      }
+    }
+
+    toast(category ? `Added ${ids.length} to ${category}` : `Removed ${ids.length} from Vault`);
+  }
+
   async function handleEmptyTrash() {
     if (isBrowserBridge) { toast('Permanent deletion disabled', 'Use your local desktop app to empty the Garbage Bin.'); return; }
     if (!trashAssets.length) return;
@@ -846,6 +872,8 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         <MultiSelectBar
           count={selectedIds.length}
           inBinOrScratchpad={Boolean(fullLibraryOpen && (fullLibSpace === 'trash' || fullLibSpace === 'scratchpad'))}
+          vaultCategories={vaultCategories}
+          onAddToVault={(category) => { void assignSelectedToVault(category); }}
           onMoveToBin={() => { void moveSelectedTo('trash'); }}
           onMoveToScratchpad={() => { void moveSelectedTo('scratchpad'); }}
           onRestore={() => { void moveSelectedTo('draft'); }}
