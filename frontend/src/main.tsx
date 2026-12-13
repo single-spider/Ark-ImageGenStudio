@@ -11,6 +11,8 @@ import './styles/canvas-modes.css';
 import 'gridstack/dist/gridstack.min.css';
 import './styles/workspace-grid.css';
 import './styles/canvas-v2.css';
+import './styles/library.css';
+import './styles/explore.css';
 
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },

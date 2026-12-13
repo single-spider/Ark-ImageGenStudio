@@ -297,7 +297,7 @@ export function ArkWorkspaceGrid({ libraryOpen, controlsOpen, initialSide, editi
       <div className="grid-stack ark-workspace-grid" ref={gridRef} data-editing={editing}>
         {panel('canvas', canvas)}
         {panel('controls', controls, !controlsOpen)}
-        {panel('library', library, !libraryOpen)}
+        {panel('library', null, !libraryOpen)}
         {editing && preview && preview.layout.filter(p => {
           const old = dragRef.current?.layout.find(q => q.id === p.id);
           return old && (old.x !== p.x || old.y !== p.y || old.w !== p.w || old.h !== p.h);
@@ -306,6 +306,7 @@ export function ArkWorkspaceGrid({ libraryOpen, controlsOpen, initialSide, editi
           <span>{p.id === preview.id ? `Move ${titles[p.id]} here` : titles[p.id]}</span>
         </div>)}
       </div>
+      {library}
     </main>
   );
 }

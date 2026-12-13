@@ -1,0 +1,48 @@
+If you're asking an external text LLM to write the image-editing prompt for you, give it **five concrete facts about how Patch Studio works** so it doesn't write a prompt that breaks alignment, lighting, or seams when you paste the result back:
+
+### What the prompt-writer needs to know about Patch Studio
+1. **Input Roles:**
+   - **Image 1 (Target):** A **tight crop** from a larger image containing the distorted area + a small untouched context border around it, with excluded areas **100% solid black (`#000000`)** (or gray/white if you switched export fill).
+   - **Image 2 (Reference):** A clean reference showing the creature's canonical face/anatomy (possibly under different lighting, angle, or background).
+2. **Strict Geometry Lock (critical for auto-snap):**
+   - The output **must preserve Image 1's exact crop framing, pixel alignment, head position, scale, tilt, and camera perspective**. Any zoom, recentering, or pose drift will cause misalignment when Patch Studio snaps the crop back onto the full image.
+3. **Hard Blackout Boundary Rule:**
+   - Solid black (`#000000`) regions are **masked-out voids** — the model must leave them completely flat/untouched and must not paint into them, invent backgrounds over them, or let dark shadows bleed from the black border onto the face.
+4. **Identity vs. Lighting Separation:**
+   - Transfer **only the creature's facial anatomy, structure, and details** (eyes, snout/jaw, teeth, horns/crests, skin/scale/fur markings) from **Image 2**, while strictly matching **Image 1's** lighting direction, color grading, shadow depth, lens blur/grain, and rendering style.
+5. **Context Margin Preservation (critical for invisible seams):**
+   - Everything in the outer margin of Image 1 (neck, ears/horns at edges, jaw junction, surrounding background/body) must stay **pixel-consistent** so Patch Studio's feathered seam blends cleanly.
+
+---
+
+### Option A: Copy-paste brief to give an external LLM (to generate your prompt)
+```text
+Write an image-editing prompt for a regional inpaint/patch workflow (Ark Patch Studio).
+
+Inputs I will attach to the image editor:
+- Image 1 (Target): Tightly cropped region around a creature's distorted face, with excluded areas filled with solid flat #000000 black and a ~20% untouched context border around the face.
+- Image 2 (Reference): Clean reference image of the same creature's face.
+
+Goal:
+Fix the distorted face in Image 1 so it accurately matches the creature's facial anatomy and identity from Image 2.
+
+Hard constraints the prompt MUST enforce:
+1. Lock exact framing, scale, head position, angle, and perspective to Image 1 (do not zoom, crop, recenter, or change pose — the result will be composited directly back into a larger image).
+2. Transfer ONLY facial anatomy, structure, and surface markings from Image 2 — do NOT copy Image 2's lighting, pose, or background.
+3. Match Image 1's exact ambient lighting, shadow direction, color temperature, film grain, and rendering style.
+4. Keep the outer border/context pixels of Image 1 unchanged for seamless blending.
+5. Leave all solid #000000 black masked-out areas completely untouched and solid black with no shadow bleed.
+
+Extra details about what is wrong in Image 1: [describe distortion, e.g., melted jaw / asymmetrical eyes / warped teeth]
+```
+
+---
+
+### Option B: Direct image-edit prompt you can paste straight into the image generator
+```text
+Edit Image 1 by reconstructing and fixing only the creature's distorted face so its facial anatomy, proportions, eyes, jaw/muzzle structure, teeth, and surface details accurately match the creature shown in Image 2.
+
+Strictly preserve Image 1's exact framing, crop boundaries, head position, tilt, scale, and camera perspective—do not zoom, recenter, or alter the pose. Match Image 1's exact lighting direction, shadows, color grading, texture sharpness, and rendering style rather than Image 2's lighting or background. Keep the outer neck, surrounding edges, and context areas of Image 1 completely unchanged so the edited region blends seamlessly back into the original image. Leave any solid pure-black (#000000) masked regions completely untouched and flat black with no painted spillover or shadow bleed.
+```
+
+*(Tip: If the external model returns a slightly different aspect/resolution on tight crops, Patch Studio's **Compatibility** box in the `Patch & Blend` tab will flag it and let you snap with **Cover / Exact** + **Seam Feather (8–16px)** + **Tone Match** sliders if brightness/warmth drifted by a few percent.)*

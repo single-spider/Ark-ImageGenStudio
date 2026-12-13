@@ -12,7 +12,8 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+import hashlib
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -206,6 +207,9 @@ class ImportRequest(BaseModel):
     filename: str = "pasted.png"
     vault_category: str | None = None
     parent_id: str | None = None
+    kind: Literal["source", "others", "temporary", "annotation", "mask", "crop", "composition", "version"] = "source"
+    tags: list[str] = []
+    reuse: bool = False
 
 
 # ─── Bootstrap & Config Endpoints ───
@@ -298,6 +302,7 @@ def api_assets(
     model: str = "",
     sort: str = "newest",
     limit: int = 5000,
+    offset: int = 0,
 ):
     items = db.query_assets(
         space=space,
@@ -307,7 +312,7 @@ def api_assets(
         aspect=aspect,
         model=model,
         sort=sort,
-        limit=limit,
+        limit=limit, offset=offset,
     )
     return {"items": items, "count": len(items)}
 
@@ -323,6 +328,19 @@ def api_asset_chain(asset_id: str):
     return db.get_asset_chain(asset_id)
 
 
+def _review_state(conn, row, target):
+    if target is None:
+        return row["curation_state"]
+    parked = ("trash", "scratchpad", "archived")
+    if target == "restore":
+        return (row["before_move"] or "draft") if row["curation_state"] in parked else row["curation_state"]
+    if target not in (*parked, "draft", "keeper", "final", "maybe", "rejected"):
+        raise HTTPException(422, "Unknown review state")
+    if target in parked and row["curation_state"] not in parked:
+        conn.execute("UPDATE assets SET before_move=? WHERE id=?", (row["curation_state"], row["id"]))
+    return target
+
+
 @app.patch("/api/assets/{asset_id}")
 def api_patch_asset(asset_id: str, patch: AssetPatch):
     with db._db_lock:
@@ -331,7 +349,7 @@ def api_patch_asset(asset_id: str, patch: AssetPatch):
             row = conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Asset not found")
-            curation = patch.curation_state if patch.curation_state is not None else row["curation_state"]
+            curation = _review_state(conn, row, patch.curation_state)
             vault_cat = None if patch.clear_vault else (patch.vault_category if patch.vault_category is not None else row["vault_category"])
             vault_tags = json.dumps(patch.vault_tags) if patch.vault_tags is not None else row["vault_tags"]
 
@@ -341,6 +359,7 @@ def api_patch_asset(asset_id: str, patch: AssetPatch):
             )
             updated = conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
             d = db.row_to_dict(updated)
+            db._enrich_with_lineage(conn, [d])
             db._upsert_fts(conn, dict(updated))
             conn.commit()
         finally:
@@ -361,7 +380,7 @@ def api_batch_patch(payload: BatchAssetPatch):
                 row = conn.execute("SELECT * FROM assets WHERE id = ?", (aid,)).fetchone()
                 if not row:
                     continue
-                curation = payload.curation_state if payload.curation_state is not None else row["curation_state"]
+                curation = _review_state(conn, row, payload.curation_state)
                 vault_cat = None if payload.clear_vault else (payload.vault_category if payload.vault_category is not None else row["vault_category"])
                 conn.execute(
                     "UPDATE assets SET curation_state=?, vault_category=? WHERE id=?",
@@ -425,29 +444,53 @@ def _import_extension(base64_data: str, filename: str) -> str:
 
 @app.post("/api/assets/import")
 def api_import_asset(req: ImportRequest):
+    category = {"source": "source", "others": "others", "version": "others"}.get(req.kind, "working")
     # A derivative must reference an existing asset, never an arbitrary file path.
     if req.parent_id:
         with db._db_lock:
             conn = db.get_conn()
             try:
-                if conn.execute("SELECT id FROM assets WHERE id=?", (req.parent_id,)).fetchone() is None:
+                parent = conn.execute("SELECT library_category FROM assets WHERE id=?", (req.parent_id,)).fetchone()
+                if parent and req.kind == "version" and parent[0] == "generated":
+                    category = "generated"
+                if parent is None:
                     raise HTTPException(status_code=404, detail="Parent asset not found")
             finally:
                 conn.close()
     ts_now = datetime.now()
-    base_name = f"import_{ts_now.strftime('%Y%m%d_%H%M%S_%f')}"
+    prefix = {"source": "import", "others": "arkother", "generated": "arkedit", "working": "arkwork"}[category]
+    base_name = f"{prefix}_{ts_now.strftime('%Y%m%d_%H%M%S_%f')}"
     ext = _import_extension(req.base64_data, req.filename)
-    img_path = db.LIBRARY_DIRS["source"] / f"{base_name}{ext}"
+    img_path = db.LIBRARY_DIRS[category] / f"{base_name}{ext}"
     thumb_path = db.THUMBS_DIR / f"thumb_{base_name}.jpg"
     json_path = db.JSON_DIR / f"{base_name}.json"
 
     raw = req.base64_data.split(",", 1)[1] if "," in req.base64_data else req.base64_data
     img_bytes = base64.b64decode(raw)
+    digest = hashlib.sha256(img_bytes).hexdigest()
+    if req.reuse:
+        with db._db_lock:
+            conn = db.get_conn()
+            try:
+                row = conn.execute("""
+                    SELECT * FROM assets WHERE library_category=? AND asset_type=?
+                    AND vault_category IS ? AND json_extract(metadata_json,'$.sha256')=?
+                    AND json_extract(metadata_json,'$.derived_from') IS ?
+                    AND curation_state NOT IN ('trash','archived','scratchpad','rejected')
+                    """, (category, "import" if req.kind == "source" else req.kind,
+                          req.vault_category, digest, req.parent_id)).fetchone()
+                if row and Path(row["file_path"]).is_file():
+                    asset = db.row_to_dict(row)
+                    db._enrich_with_lineage(conn, [asset])
+                    return {"asset": asset, "reused": True}
+            finally:
+                conn.close()
     img_path.write_bytes(img_bytes)
     db.create_thumbnail(img_path, thumb_path)
 
     meta = {
-        "type": "import",
+        "type": "import" if req.kind == "source" else req.kind,
+        "sha256": digest,
         "originalName": req.filename,
         "timestamp": ts_now.isoformat(),
         "timestamp_ms": int(ts_now.timestamp() * 1000),
@@ -468,11 +511,15 @@ def api_import_asset(req: ImportRequest):
     with db._db_lock:
         conn = db.get_conn()
         try:
-            db.index_single_file(conn, img_path, "/library/source", "source", {})
+            db.index_single_file(conn, img_path, f"/library/{category}", category, {})
+            if req.tags:
+                conn.execute("UPDATE assets SET vault_tags=? WHERE id=?", (json.dumps(req.tags), base_name))
             if req.vault_category:
                 conn.execute("UPDATE assets SET vault_category=? WHERE id=?", (req.vault_category, base_name))
             conn.commit()
             row = conn.execute("SELECT * FROM assets WHERE id = ?", (base_name,)).fetchone()
+            db._upsert_fts(conn, dict(row))
+            conn.commit()
             asset = db.row_to_dict(row)
             db._enrich_with_lineage(conn, [asset])
         finally:

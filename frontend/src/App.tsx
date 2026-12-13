@@ -1,4 +1,10 @@
-import {useDockClearance} from './lib/use-dock-clearance';
+import {readCanvasSnapshot,saveCanvasSnapshot,useCanvasDocuments} from './components/canvas/document';
+import { Intake, type Choice, type Pending } from './components/library/Intake';
+import { useBrowse } from './lib/browse';
+import { origin, reviewKeys, type Review } from './lib/library';
+import { pastedImages } from './lib/clipboard-images';
+import { useRef } from 'react';
+import {LibraryDrawer} from './components/LibraryDrawer';
 import {normalizeTags,useAssetTags} from './lib/asset-tags';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -17,7 +23,7 @@ import { usePatchStudio } from './lib/patch-studio';
 import { ArkWorkspaceGrid } from './components/ArkWorkspaceGrid';
 import { initialReferences, mockAssets } from './data/mock';
 import { recordPrompt } from './lib/prompt-history';
-import Dock from './components/dock/Dock';
+import {Maximize,Minimize,SlidersHorizontal} from 'lucide-react';
 import { mockStudioApi } from './lib/api';
 import { backendAssetToStudio } from './lib/backend-asset-mapper';
 import { createBrowserBackend, createDesktopBackend, detectLocalBackend, nativeOpenFolder } from './lib/backend-client';
@@ -41,9 +47,11 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   const isBrowserBridge = backend?.mode === 'browser-bridge';
 
   const [assets, setAssets] = useState<StudioAsset[]>(backend ? [] : mockAssets);
-  const [vaultCategories,setVaultCategories]=useState<BackendBootstrap['vault_categories']>([
+  const [storedCategories,setVaultCategories]=useState<BackendBootstrap['vault_categories']>([
     ['Characters','Characters'],['Creatures','Creatures'],['Poses','Poses'],['Anatomy','Anatomy & Details'],['Outfits','Outfits & Props'],['Styles','Styles & Lighting']
   ].map(([id,name],sort_order)=>({id,name,sort_order,icon:'folder',color:'#94a3b8'})));
+  const vaultCategories=useMemo(()=>storedCategories.some(c=>c.id==='Environments')?storedCategories:
+    [...storedCategories,{id:'Environments',name:'Environments',color:'#4ade80',icon:'mountain',sort_order:storedCategories.length}],[storedCategories]);
   const [activeId, setActiveId] = useState(mockAssets[0].id);
   const [compareId, setCompareId] = useState(mockAssets[1].id);
   const [references, setReferences] = useState<ReferenceSlot[]>(
@@ -99,10 +107,13 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   const [helpOpen, setHelpOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(() => { try { return localStorage.getItem('ark-controls-visible') !== 'false'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem('ark-controls-visible',String(controlsOpen)); } catch { /* optional */ } }, [controlsOpen]);
-  const [miniLibraryOpen, setMiniLibraryOpen] = useState(() => {
-    try { return window.localStorage.getItem('ark-mini-library-visible') !== 'false'; }
-    catch { return true; }
-  });
+  const [miniLibraryOpen,setMiniLibraryOpen]=useState(false);
+  const [previewRevision,setPreviewRevision]=useState(0);
+  const [focusMode,setFocusMode]=useState(false);
+  const [dockHost,setDockHost]=useState<HTMLDivElement|null>(null);
+  function focusImage(id:string){
+    openExtraAsset(id);setMiniLibraryOpen(false);setFocusMode(true);
+  }
   const [miniLibrarySide] = useState<'left' | 'right'>(() => {
     try { return window.localStorage.getItem('ark-mini-library-side') === 'left' ? 'left' : 'right'; }
     catch { return 'right'; }
@@ -123,28 +134,35 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     assets.find((asset) => asset.id === previewSlot.assetId || asset.src === previewSlot.src || asset.thumb === previewSlot.src)
     ?? { id: previewSlot.id, src: previewSlot.src, thumb: previewSlot.src, title: previewSlot.title, prompt: '', seed: 0, model: 'Reference image', createdAt: '', collection: 'References', ratio: '4:3', keeper: false }
   ) : null;
-  const lineage = getLineage(assets, activeAsset);
+  const lineage = getLineage(assets, activeAsset).filter(a=>a.id===activeAsset.id||(origin(a)!=='working'&&a.curationState!=='rejected'));
   const visibleLineage = getLineageWindow(lineage, activeAsset.id);
 
   function toast(message: string, detail?: string) {
     setNotice({ id: Date.now(), message, detail, tone: 'success' });
   }
 
+  const revision=useRef(0);
   const refreshBackendAssets = useCallback(async (selectNewest = false) => {
     if (!backend) return;
+    const request=++revision.current;
     try {
-      const [mainList, scratchList, trashList] = await Promise.all([
-        backend.listAssets({ limit: 5000 }),
-        backend.listAssets({ space: 'scratchpad', limit: 2000 }),
-        backend.listAssets({ space: 'trash', limit: 2000 }),
-      ]);
+      async function load(space:'all'|'scratchpad'|'trash'){
+        const items=[];
+        for(;;){
+          const page=await backend!.listAssets({space,limit:1000,offset:items.length});
+          items.push(...page.items);
+          if(page.items.length<1000 || request!==revision.current)return {items};
+        }
+      }
+      const [mainList,scratchList,trashList]=await Promise.all([load('all'),load('scratchpad'),load('trash')]);
+      if(request!==revision.current)return;
       useAssetTags.getState().syncTags([...mainList.items,...scratchList.items,...trashList.items].map(item=>({id:item.id,tags:item.vault_tags??[]})));
       const mapped = mainList.items.map((item) => backendAssetToStudio(item, backend));
       setAssets(mapped);
       setScratchpadAssets(scratchList.items.map((item) => backendAssetToStudio(item, backend)));
       setTrashAssets(trashList.items.map((item) => backendAssetToStudio(item, backend)));
       if (mapped.length > 0) {
-        setActiveId((prev) => (selectNewest || !mapped.some((a) => a.id === prev) ? mapped[0].id : prev));
+        setActiveId((prev) => (selectNewest || !mapped.some((a) => a.id === prev) ? (mapped.find(a=>origin(a)!=="working"&&a.curationState!=="rejected")??mapped[0]).id : prev));
         setCompareId((prev) => (mapped.some((a) => a.id === prev) ? prev : (mapped[1]?.id ?? mapped[0].id)));
       }
     } catch (err) {
@@ -214,6 +232,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         const p = ev.payload as { asset?: { id: string }; job_id?: string };
         void refreshBackendAssets(Boolean(p.job_id)).then(() => {
           if (p.job_id) {
+            useBrowse.getState().switchTo('generations',true);
             if (p.asset?.id) {
               setActiveId(p.asset.id);
               setTab('main');
@@ -222,7 +241,13 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             toast('Generation complete', 'Added to your local library.');
           }
         });
-      } else if (ev.type === 'asset_updated' || ev.type === 'asset_deleted' || ev.type === 'library_synced') {
+      } else if(ev.type==='asset_updated'){
+        const item=(ev.payload as {asset?:import('./lib/backend-types').BackendAsset}).asset;
+        if(!item||['trash','scratchpad','archived'].includes(item.curation_state)){void refreshBackendAssets(false);return;}
+        const mapped=backendAssetToStudio(item,backend);
+        setAssets(list=>list.map(a=>a.id===mapped.id?mapped:a));
+        useAssetTags.getState().setTags(item.id,item.vault_tags);
+      } else if ( ev.type === 'asset_deleted' || ev.type === 'library_synced') {
         void refreshBackendAssets(false);
       }
     });
@@ -252,6 +277,30 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     };
   }, [backend, privacyEnabled]);
 
+  function selectUnused(pool:StudioAsset[]){
+    const protectedIds=new Set([activeId,extraId,compareId,branchOriginId,...references.map(r=>r.assetId)]);
+    for(const a of [...assets,...scratchpadAssets,...trashAssets]){
+      for(const id of a.refIds??[])protectedIds.add(id);
+      if(a.parentId)protectedIds.add(a.parentId);
+    }
+    for(const job of jobs)for(const id of job.ref_ids??[])protectedIds.add(id);
+    const patch=usePatchStudio.getState().session;
+    if(patch){
+      protectedIds.add(patch.sourceAssetId);protectedIds.add(patch.patchAssetId);
+      patch.referenceAssetIds.forEach(id=>protectedIds.add(id));
+    }
+    try{
+      const board=JSON.parse(localStorage.getItem('ark-canvas-board-v1')??'{}');
+      for(const node of board.nodes??[])protectedIds.add(node.assetId);
+      const docs=useCanvasDocuments.getState().docs;
+      const ids=pool.filter(a=>origin(a)==='working'&&a.assetType==='temporary'&&!protectedIds.has(a.id)
+        &&!a.vaultCategory&&!a.keeper&&a.curationState!=='maybe'&&!useAssetTags.getState().byAsset[a.id]?.length
+        &&['main','extra','reference'].every(tab=>!docs[tab+':'+a.id]?.past.length&&!localStorage.getItem('ark-canvas-snapshot-v1:'+tab+':'+a.id))).map(a=>a.id);
+      setSelectedIds(ids);setMultiSelectMode(!!ids.length);
+      toast(ids.length?'Review selected temporary files':'No unused temporary files',ids.length+' selected. Nothing was removed.');
+    }catch{toast('Could not verify board links');}
+  }
+
   function startMultiSelect(id: string) {
     setMultiSelectMode(true);
     setSelectedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -266,7 +315,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     setSelectedIds([]);
   }
 
-  async function moveSelectedTo(targetState: 'trash' | 'scratchpad' | 'draft') {
+  async function moveSelectedTo(targetState: 'trash' | 'scratchpad' | 'restore') {
     if (!selectedIds.length) return;
     const ids = [...selectedIds];
     const idSet = new Set(ids);
@@ -282,6 +331,16 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
       if (idSet.has(compareId) && remaining[0]) setCompareId(remaining[1]?.id ?? remaining[0].id);
     }
 
+    if(!backend){
+      const moved=assets.filter(a=>idSet.has(a.id));
+      if(targetState==='trash')setTrashAssets(list=>[...moved,...list]);
+      if(targetState==='scratchpad')setScratchpadAssets(list=>[...moved,...list]);
+      if(targetState==='restore'){
+        setAssets(list=>[...[...scratchpadAssets,...trashAssets].filter(a=>idSet.has(a.id)),...list]);
+        setScratchpadAssets(list=>list.filter(a=>!idSet.has(a.id)));
+        setTrashAssets(list=>list.filter(a=>!idSet.has(a.id)));
+      }
+    }
     clearMultiSelect();
 
     if (backend) {
@@ -354,11 +413,6 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   }, [notice]);
 
   useEffect(() => {
-    try { window.localStorage.setItem('ark-mini-library-visible', String(miniLibraryOpen)); }
-    catch { /* Browser storage is optional. */ }
-  }, [miniLibraryOpen]);
-
-  useEffect(() => {
     try { window.localStorage.setItem('ark-mini-library-side', miniLibrarySide); }
     catch { /* Browser storage is optional. */ }
   }, [miniLibrarySide]);
@@ -375,38 +429,44 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
   }
 
   function closeFullLibrary() {
+    if(fullLibSpace)clearMultiSelect();
+    setFullLibSpace(null);
     setFullLibraryOpen(false);
     setLibraryInspectId(null);
   }
 
-  async function toggleKeeper(id: string) {
-    const target = assets.find((a) => a.id === id);
-    if (!target) return;
-    const nextKeeper = !target.keeper;
-    setAssets((current) => current.map((asset) => asset.id === id ? { ...asset, keeper: nextKeeper } : asset));
-    if (backend) {
-      try {
-        await backend.patchAsset(id, { curation_state: nextKeeper ? 'keeper' : 'draft' });
-      } catch (err) {
-        setAssets((current) => current.map((asset) => asset.id === id ? { ...asset, keeper: !nextKeeper } : asset));
-        toast('Keeper update failed', String(err));
+  async function rate(ids:string[],value:Review){
+    try{
+      if(backend){
+        if(ids.length===1)await backend.patchAsset(ids[0],{curation_state:value});
+        else await backend.batchPatch({ids,curation_state:value});
       }
-    }
+      const chosen=new Set(ids);
+      setAssets(list=>list.map(a=>chosen.has(a.id)?{...a,curationState:value,keeper:value==='keeper'||value==='final'}:a));
+      return true;
+    }catch(e){toast('Review update failed',String(e));return false;}
+  }
+
+  function toggleKeeper(id:string){
+    void rate([id],assets.find(a=>a.id===id)?.keeper?'draft':'keeper');
   }
 
   function selectAsset(id: string) {
     setActiveId(id);
     setTab('main');
+    setTool('pan');
     setBranchOriginId(null);
   }
 
   function openExtraAsset(id: string) {
+    setPreviewRevision(v=>v+1);
     setExtraId(id);
     setTab('extra');
     setTool('pan');
   }
 
   function compareWith(id: string) {
+    setMiniLibraryOpen(false);
     const choice = id === activeId
       ? (lineage.find((asset) => asset.id !== activeId) ?? assets.find((asset) => asset.id !== activeId))
       : assets.find((asset) => asset.id === id);
@@ -445,32 +505,63 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     setTool('pan');
   }
 
-  function importReference(id: string, file: File) {
-    if (backend) {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const res = await backend.importAsset(String(reader.result), file.name);
-          const mapped = backendAssetToStudio(res.asset, backend);
-          setAssets((current) => [mapped, ...current]);
-          attachReference(id, mapped.src, mapped.id);
-          setReferencePreviewId(id);
-          setTab('reference');
-          setTool('pan');
-          toast('Reference imported', file.name);
-        } catch (err) {
-          toast('Import failed', String(err));
-        }
-      };
-      reader.readAsDataURL(file);
-      return;
+  const [pending,setPending]=useState<Pending[]>([]);
+  const currentId=tab==='extra'?extraId:tab==='reference'?referenceAsset?.id:activeId;
+  function importReference(slot:string,file:File){
+    setPending(q=>[...q,{file,slot}]);
+  }
+
+  async function ingest(item:Pending,choice:Choice){
+    const {file,slot}=item;
+    const {kind,category,parent,tags}=choice;
+    const title=choice.name||file.name;
+    let asset:StudioAsset;
+    let reused=false;
+    if(backend){
+      const data=await new Promise<string>((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result));
+        reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const res=await backend.importAsset(data,title,category,parent,kind,tags,!choice.name&&!tags.length&&kind!=='version');
+      asset=backendAssetToStudio(res.asset,backend);
+      reused=!!res.reused;
+      useAssetTags.getState().setTags(asset.id,res.asset.vault_tags);
+    }else{
+      const src=URL.createObjectURL(file),id='demo-import-'+crypto.randomUUID();
+      const base=assets.find(a=>a.id===parent);
+      const libraryCategory=kind==='version'?(base&&origin(base)==='generated'?'generated':'others'):['source','others'].includes(kind)?kind:'working';
+      asset={id,src,thumb:src,title,prompt:'',seed:0,model:'Imported',timestamp:Date.now(),
+        createdAt:new Date().toISOString().slice(0,10),collection:libraryCategory,libraryCategory,
+        assetType:kind,vaultCategory:category,ratio:base?.ratio??'4:3',keeper:false,lineageId:base?.lineageId??parent??id,parentId:parent};
+      useAssetTags.getState().setTags(id,tags);
     }
-    const src = URL.createObjectURL(file);
-    attachReference(id, src);
-    setReferencePreviewId(id);
-    setTab('reference');
-    setTool('pan');
-    toast('Reference imported', file.name);
+    setAssets(list=>[asset,...list.filter(a=>a.id!==asset.id)]);
+    if(slot)pickReference(slot,asset);
+    else{
+      if(kind==='version')selectAsset(asset.id);
+      else openExtraAsset(asset.id);
+      useBrowse.getState().switchTo(origin(asset)==='source'?'imports':origin(asset)==='generated'?'generations':origin(asset)==='working'?'working':'others',true);
+    }
+    toast(reused?'Using existing image':!backend?'Added to preview session':kind==='version'?'Version saved':origin(asset)==='working'?'Added to Working':'Saved to library',asset.title);
+    return asset;
+  }
+
+  async function applyIntake(choice:Choice,all:boolean){
+    const batch=all?pending:pending.slice(0,1);
+    let done=0;
+    try{
+      for(const item of batch){await ingest(item,choice);done++;}
+    }finally{setPending(q=>q.slice(done));}
+  }
+
+  async function saveWorking(asset:StudioAsset){
+    try{
+      const blob=await (await fetch(asset.src)).blob();
+      const file=new File([blob],asset.title,{type:blob.type});
+      await ingest({file},{kind:'source',parent:asset.id,tags:useAssetTags.getState().byAsset[asset.id]??[]});
+    }catch(e){toast('Save failed',String(e));}
   }
 
   function addAsReference(id: string) {
@@ -530,9 +621,10 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         reader.onerror = () => reject(new Error('Failed to encode patched image.'));
         reader.readAsDataURL(file);
       });
-      const res = await backend.importAsset(dataUrl, file.name, undefined, sourceAssetId);
+      const res = await backend.importAsset(dataUrl, file.name, undefined, sourceAssetId,'version');
       const mapped = backendAssetToStudio(res.asset, backend);
-      setAssets((current) => [mapped, ...current]);
+      setAssets((current) => [mapped, ...current.filter(a=>a.id!==mapped.id)]);
+      useBrowse.getState().switchTo(origin(mapped)==='generated'?'generations':'others',true);
       setActiveId(mapped.id);
       setTab('main');
       setBranchOriginId(null);
@@ -545,43 +637,32 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
     toast('Patched variant saved', file.name);
   }
 
-  function importGallery(file: File, parentId?: string) {
-    const parent = parentId ? assets.find(a=>a.id===parentId) : undefined;
-    if (backend) {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const res = await backend.importAsset(String(reader.result), file.name, undefined, parent?.id);
-          const mapped = backendAssetToStudio(res.asset, backend);
-          setAssets((current) => [mapped, ...current]);
-          setActiveId(mapped.id);
-          setTab('main');
-          setBranchOriginId(null);
-          toast('Image imported', file.name);
-        } catch (err) {
-          toast('Import failed', String(err));
-        }
-      };
-      reader.readAsDataURL(file);
-      return;
-    }
-    const src = URL.createObjectURL(file);
-    const id = `demo-import-${crypto.randomUUID()}`;
-    const asset: StudioAsset = {
-      id, src, thumb: src, title: file.name.replace(/\.[^.]+$/, ''),
-      prompt: 'Locally imported preview image', seed: 0, model: 'Local import',
-      createdAt: new Date().toISOString().slice(0, 10), collection: 'Imports',
-      ratio: parent?.ratio??'4:3', keeper: false, lineageId: parent?.lineageId??parent?.id??id, parentId:parent?.id,
-    };
-    setAssets((current) => [asset, ...current]);
-    setActiveId(asset.id);
-    setTab('main');
-    setBranchOriginId(null);
-    toast('Image imported', 'Stored in browser memory for this session.');
+  function importGallery(file:File,parentId?:string,kind='version',snapshot?:string){
+    if(!parentId){setPending(q=>[...q,{file}]);return;}
+    const doc=snapshot?useCanvasDocuments.getState().docs[snapshot]:undefined;
+    void ingest({file},{kind,parent:parentId,tags:[]}).then(saved=>{
+      if(doc&&backend){
+        try{saveCanvasSnapshot('working:'+saved.id,doc);}
+        catch{toast('Image saved','Could not store editable strokes locally.');}
+      }
+    }).catch(e=>toast('Save failed',String(e)));
+  }
+
+  function reopenMarks(asset:StudioAsset){
+    try{
+      if(!asset.parentId||!assets.some(a=>a.id===asset.parentId))throw Error('Original unavailable');
+      const doc=readCanvasSnapshot('working:'+asset.id);
+      if(!doc)throw Error('No local stroke data for this file');
+      const store=useCanvasDocuments.getState();
+      const key='main:'+asset.parentId;
+      store.commit(key,doc.edit);
+      store.camera(key,doc.camera);
+      selectAsset(asset.parentId);setTool('mask');closeFullLibrary();
+    }catch(e){toast('Could not reopen marks',String(e));}
   }
 
   async function deleteAsset(id: string) {
-    if (assets.length <= 1) return toast('Keep one image', 'The workspace needs at least one image.');
+    if(!assets.some(a=>a.id===id))return;
     const remaining = assets.filter((a) => a.id !== id);
     setAssets(remaining);
     setReferences(cur => cur.filter(r => r.assetId !== id));
@@ -594,9 +675,11 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         toast('Moved to Garbage Bin', 'Removed from all active studio views.');
       } catch (err) {
         toast('Move to Garbage Bin failed', String(err));
+        await refreshBackendAssets();
       }
       return;
     }
+    setTrashAssets(list=>[...assets.filter(a=>a.id===id),...list]);
     toast('Moved to Garbage Bin');
   }
 
@@ -660,6 +743,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
         lineageId: parent.lineageId ?? parent.id,
       });
       setAssets((current) => [result, ...current]);
+      useBrowse.getState().switchTo('generations',true);
       setActiveId(result.id);
       setTab('main');
       setTool('pan');
@@ -679,15 +763,23 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
       if (fullLibraryOpen || document.querySelector('dialog[open], .ark-reference-picker')) return;
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void generate(); return; }
       if (event.key === 'Escape') {
+        if(focusMode)setFocusMode(false);
         setHelpOpen(false);
         setAppSettingsOpen(false);
         if (multiSelectMode) clearMultiSelect();
         return;
       }
       if (editing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if(covered||patchOpen||appSettingsOpen||helpOpen)return;
+      const rating=reviewKeys[event.key.toLowerCase()];
+      if(rating && !event.repeat && currentId && assets.some(a=>a.id===currentId)){
+        event.preventDefault();
+        void rate(multiSelectMode?selectedIds:[currentId],rating).then(ok=>{if(ok){clearMultiSelect();toast('Review saved',rating==='draft'?'Unreviewed':rating==='final'?'Favorite':rating);}});
+        return;
+      }
       if (event.key.toLowerCase() === 'l') {
         event.preventDefault();
-        setMiniLibraryOpen((open) => !open);
+        setFocusMode(false);setMiniLibraryOpen((open) => !open);
         return;
       }
       if (event.key.toLowerCase() === 'g') {
@@ -701,14 +793,21 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
       }
       if (event.key === '?') setHelpOpen(true);
     };
+    function onPaste(e:ClipboardEvent){
+      if(e.defaultPrevented||patchOpen||covered||document.querySelector('dialog[open]')||
+         (e.target as HTMLElement)?.closest('textarea,input,[contenteditable=true]'))return;
+      const files=pastedImages(e.clipboardData);
+      if(files.length){e.preventDefault();setPending(q=>[...q,...files.map(file=>({file}))]);}
+    }
+    window.addEventListener('paste',onPaste);
     window.addEventListener('keydown', handleKeys);
-    return () => window.removeEventListener('keydown', handleKeys);
+    return () => {window.removeEventListener('keydown', handleKeys);window.removeEventListener('paste',onPaste);};
   });
 
-  useDockClearance(!fullLibraryOpen && !covered,controlsOpen,miniLibraryOpen);
+
 
   return (
-    <div className="ark-app" data-theme={theme} data-mini-library={miniLibraryOpen ? "open" : "closed"}>
+    <div className="ark-app" data-focus={focusMode} data-theme={theme} data-mini-library={miniLibraryOpen ? "open" : "closed"}>
       <div className="background-photo" />
       <div className="background-vignette" />
       <div className="background-grain" />
@@ -722,10 +821,10 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             <button type="button" className="ark-topbar-library-button" title="Open Full Library (G)" aria-label="Open Full Library" onClick={() => openFullLibrary()}>
               <Images size={16}/><span>Library</span>
             </button>
-            <button type="button" className={`ark-topbar-library-button ${miniLibraryOpen ? 'active' : ''}`} title={miniLibraryOpen ? 'Collapse Mini Library (L)' : 'Show Mini Library (L)'} aria-label={miniLibraryOpen ? 'Collapse Mini Library' : 'Show Mini Library'} aria-pressed={miniLibraryOpen} onClick={() => setMiniLibraryOpen((open) => !open)}>
+            <button type="button" className={`ark-topbar-library-button ${miniLibraryOpen ? 'active' : ''}`} title={miniLibraryOpen ? 'Close library drawer (L)' : 'Pin library drawer (L)'} aria-label={miniLibraryOpen ? 'Close library drawer' : 'Pin library drawer'} aria-pressed={miniLibraryOpen} onClick={() => {setFocusMode(false);setMiniLibraryOpen((open) => !open);}}>
               {miniLibraryOpen ? <PanelRightClose size={17}/> : <PanelRightOpen size={17}/>}
 
-              <span>Mini</span>
+              <span>Explore</span>
             </button>
             <button type="button" className={`ark-topbar-library-button ark-layout-toggle ${layoutEditing ? 'active' : ''}`} title={layoutEditing ? 'Lock workspace layout' : 'Edit workspace layout'} aria-label={layoutEditing ? 'Lock workspace layout' : 'Edit workspace layout'} aria-pressed={layoutEditing} onClick={() => setLayoutEditing((value) => !value)}>
               {layoutEditing ? <Lock size={16}/> : <LayoutDashboard size={16}/>}<span>{layoutEditing ? 'Done' : 'Layout'}</span>
@@ -744,14 +843,17 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             )}
           </div>
           <div className="topbar-spacer" />
+          <button className="topbar-icon" title="Prompt studio" aria-label="Toggle prompt studio" aria-pressed={controlsOpen} onClick={()=>{setFocusMode(false);setMiniLibraryOpen(false);setControlsOpen(v=>!v);}}><SlidersHorizontal size={17}/></button>
+          <button className="topbar-icon" title={focusMode?'Exit focus (Esc)':'Focus on artwork'} aria-label="Toggle focus" aria-pressed={focusMode} onClick={()=>setFocusMode(v=>!v)}>{focusMode?<Minimize size={17}/>:<Maximize size={17}/>}</button>
+          {backend&&<button className="topbar-icon" title="Jobs and workflow logs" aria-label="Workflow logs" onClick={()=>setLogsOpen(true)}>{latestError?<AlertTriangle size={17}/>:<Terminal size={17}/>}</button>}
           <div className="theme-selector"><Palette size={15} /><select aria-label="Color theme" value={theme} onChange={(event) => setTheme(event.target.value as StudioTheme)}><option value="slate">Slate</option><option value="nocturne">Forest (legacy)</option><option value="mineral">Mineral</option><option value="ember">Ember</option><option value="graphite">Graphite</option><option value="graphite-black">Graphite Black</option></select><ChevronDown size={12} /></div>
           {backend && !isBrowserBridge && /stopped|not responding|error|failed/i.test(sorterLabel) && <button type="button" className="topbar-icon studio-status-alert" title={sorterLabel} aria-label={sorterLabel} onClick={() => setAppSettingsOpen(true)}><CircleHelp size={17}/></button>}
           <button type="button" className="topbar-icon" title="Studio settings & privacy filter" aria-label="Studio settings" onClick={() => setAppSettingsOpen(true)}><Settings size={17} /></button>
           <button type="button" className="topbar-icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button>
         </header>
 
-        <ArkWorkspaceGrid controlsOpen={controlsOpen} libraryOpen={miniLibraryOpen} initialSide={miniLibrarySide} editing={layoutEditing} resetToken={layoutReset}
-          canvas={<Workspace onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
+        <ArkWorkspaceGrid controlsOpen={controlsOpen} libraryOpen={false} initialSide={miniLibrarySide} editing={layoutEditing} resetToken={layoutReset}
+          canvas={<Workspace previewRevision={previewRevision} dockRef={setDockHost} onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
             assets={assets} activeAsset={activeAsset} compareAsset={compareAsset} referenceAsset={referenceAsset}
             generating={generating} generationModel={generationModel}
             tab={tab} tool={tool} zoom={zoom} extraId={extraId} onExtraIdChange={setExtraId} onTabChange={setTab} onToolChange={setTool}
@@ -762,12 +864,12 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onToggleKeeper={toggleKeeper} onToast={toast}
             onOpenPatchStudio={openPatchStudio}
             onImportEdited={importGallery}
-            onAttachEdited={(file) => {
+            onAttachEdited={(file,parent,kind) => {
               if (references.length >= (SEEDREAM_MODELS[model]?.max_reference_images ?? 10)) { toast('Reference limit reached'); return; }
-              importReference('ref-' + crypto.randomUUID(), file);
+              setPending(q=>[...q,{file,slot:'ref-'+crypto.randomUUID(),parent,kind:kind??'composition'}]);
             }}
           />}
-          controls={<StudioControls visible={controlsOpen}
+          controls={<StudioControls dockHost={dockHost} onDropAsset={addAsReference} visible={controlsOpen}
             assets={assets} references={references} onReferencePick={pickReference} prompt={prompt} negativePrompt={negativePrompt}
             model={model} ratio={ratio} resolution={resolution} seed={seed}
             creativity={creativity} generating={generating}
@@ -796,7 +898,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
               const res = await backend.dryRun();
               toast(res.success ? 'API connection OK' : 'API test failed', res.message || res.error);
             }}
-            onReferencePreview={(id) => { setReferencePreviewId(id); setTab('reference'); setTool('pan'); }}
+            onReferencePreview={(id) => { setPreviewRevision(v=>v+1); setReferencePreviewId(id); setTab('reference'); setTool('pan'); }}
             onReferenceReorder={(from, to) => setReferences(current => { const next = [...current]; const a = next.findIndex(r => r.id === from); const b = next.findIndex(r => r.id === to); if (a < 0 || b < 0) return current; next.splice(b, 0, next.splice(a, 1)[0]); return next; })}
             onReferenceImport={importReference}
             onReferenceToggle={(id) => setReferences((current) => current.map((ref) => ref.id === id ? { ...ref, enabled: !ref.enabled } : ref))}
@@ -811,8 +913,10 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onResolutionChange={setResolution} onSeedChange={setSeed}
             onCreativityChange={setCreativity} onGenerate={() => { void generate(); }} onToast={toast}
           />}
-          library={<Gallery onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
-            assets={assets} activeId={activeId}
+          library={<LibraryDrawer pinned={miniLibraryOpen} setPinned={setMiniLibraryOpen}
+            disabled={layoutEditing||focusMode||covered||patchOpen||fullLibraryOpen||appSettingsOpen||helpOpen}>
+            <Gallery onFocusImage={focusImage} onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
+            assets={assets} activeId={currentId||activeId}
             selectedIds={selectedIds}
             multiSelectMode={multiSelectMode}
             onToggleSelect={toggleSelectId}
@@ -821,39 +925,31 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
             onSetMain={selectAsset}
             onInspect={(id) => openFullLibrary(id)}
             onOpenFullLibrary={() => openFullLibrary()}
-            onCollapse={() => setMiniLibraryOpen(false)}
+
             onToggleKeeper={toggleKeeper}
             onCompare={compareWith}
             onAddReference={addAsReference} onDelete={deleteAsset}
             onImport={importGallery} onToast={toast}
             onOpenPatchStudio={openPatchStudio}
-          />}
+          /></LibraryDrawer>}
         />
-
       </div>
 
-      {!fullLibraryOpen && !covered && <Dock className="ark-global-dock" position="bottom" baseItemSize={44} magnification={60} distance={140} panelHeight={58} gap={8} bounce={false} accentColor="var(--accent)" items={[
-        { icon: <Settings size={21}/>, label: controlsOpen ? 'Hide Studio Controls' : 'Show Studio Controls', active: controlsOpen, onClick: () => setControlsOpen(open=>!open) },
-        { icon: <Images size={21}/>, label: miniLibraryOpen ? 'Hide Mini Library' : 'Show Mini Library', active: miniLibraryOpen, onClick: () => setMiniLibraryOpen(open=>!open) },
-        ...(backend ? [{
-          icon: latestError ? <AlertTriangle size={21} style={{ color: '#f87171' }}/> : <Terminal size={21}/>,
-          label: latestError ? 'Workflow Error — View Logs' : generating ? `Generating (${jobs.filter((j) => j.status === 'queued' || j.status === 'running').length}) — View Logs` : `Jobs & Error Logs (${workflowLogs.length})`,
-          active: logsOpen || Boolean(latestError),
-          onClick: () => setLogsOpen(true),
-        }] : []),
-      ]}/>}
-      {fullLibraryOpen && (
-        <FullLibrary onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
+      {!covered&&pending.length>0&&<Intake key={pending[0].slot??pending[0].file.name+pending.length}
+        pending={pending} current={currentId||activeId} assets={assets} categories={vaultCategories}
+        onCancel={()=>setPending([])} onApply={applyIntake}/>}
+      {!covered&&fullLibraryOpen && (
+        <FullLibrary onSelectUnused={selectUnused} reopenMarks={reopenMarks} rate={rate} onSaveWorking={saveWorking} onSaveTags={saveAssetTags} vaultCategories={vaultCategories} onSaveVaultCategory={saveVaultCategory}
           assets={assets}
           scratchpadAssets={scratchpadAssets}
           trashAssets={trashAssets}
-          activeId={activeId}
+          activeId={currentId||activeId}
           initialInspectId={libraryInspectId}
           selectedIds={selectedIds}
           multiSelectMode={multiSelectMode}
           onToggleSelect={toggleSelectId}
           onStartMultiSelect={startMultiSelect}
-          onSpaceChange={setFullLibSpace}
+          onSpaceChange={setFullLibSpace} onClearSelection={clearMultiSelect}
           onEmptyTrash={() => { void handleEmptyTrash(); }}
           onClose={closeFullLibrary}
           onSelect={openExtraAsset}
@@ -871,12 +967,13 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
       {multiSelectMode && (
         <MultiSelectBar
           count={selectedIds.length}
+          onRate={value=>{void rate(selectedIds,value).then(ok=>{if(ok)clearMultiSelect();});}}
           inBinOrScratchpad={Boolean(fullLibraryOpen && (fullLibSpace === 'trash' || fullLibSpace === 'scratchpad'))}
           vaultCategories={vaultCategories}
           onAddToVault={(category) => { void assignSelectedToVault(category); }}
           onMoveToBin={() => { void moveSelectedTo('trash'); }}
           onMoveToScratchpad={() => { void moveSelectedTo('scratchpad'); }}
-          onRestore={() => { void moveSelectedTo('draft'); }}
+          onRestore={() => { void moveSelectedTo('restore'); }}
           onClear={clearMultiSelect}
         />
       )}
@@ -900,9 +997,11 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
                 <div><span>Generate image</span><kbd>Ctrl / ⌘ + Enter</kbd></div>
                 <div><span>Select visible iteration</span><kbd>1 — 6</kbd></div>
                 <div><span>Compare iteration with main</span><kbd>Shift + click</kbd></div>
-                <div><span>Toggle Keeper</span><kbd>Double-click frame</kbd></div>
+                <div><span>Review · Unreviewed / Maybe / Keeper / Favorite / Reject</span><kbd>U M K F X</kbd></div>
                 <div><span>Lineage / multi-select menu</span><kbd>Right-click</kbd></div>
-                <div><span>Toggle Mini Library</span><kbd>L</kbd></div>
+                <div><span>Toggle library drawer</span><kbd>L</kbd></div>
+                <div><span>Search library</span><kbd>Ctrl K</kbd></div>
+                <div><span>Focus on artwork</span><kbd>Double-click thumbnail</kbd></div>
                 <div><span>Open Full Library</span><kbd>G</kbd></div>
                 <div><span>Privacy Cover</span><kbd>Ctrl + Shift + L</kbd></div>
                 <div><span>Close / exit multi-select</span><kbd>Esc</kbd></div>
@@ -937,7 +1036,7 @@ export default function App({ bridge = null }: { bridge?: BrowserBridgeConnectio
                   <span style={{ fontSize: 12, opacity: 0.8 }}>Workspace layout</span>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button type="button" className="text-icon-button" onClick={() => setMiniLibraryOpen((v) => !v)} style={{ padding: '4px 10px', fontSize: 12 }}>
-                      {miniLibraryOpen ? 'Hide Mini' : 'Show Mini'}
+                      {miniLibraryOpen ? 'Close drawer' : 'Pin drawer'}
                     </button>
                     <button type="button" className="text-icon-button" onClick={() => { setAppSettingsOpen(false); setLayoutEditing(true); }} style={{ padding: '4px 10px', fontSize: 12 }}>
                       Edit layout

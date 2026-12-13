@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronUp, FolderPlus, Layers, RotateCcw, Trash2, X } from 'lucide-react';
 
+import { reviews,type Review } from '../../lib/library';
 interface MultiSelectBarProps {
+  onRate:(value:Review)=>void;
   count: number;
   inBinOrScratchpad?: boolean;
   vaultCategories?: Array<{ id: string; name: string; color: string }>;
@@ -14,7 +16,7 @@ interface MultiSelectBarProps {
 }
 
 export function MultiSelectBar({
-  count,
+  count,onRate,
   inBinOrScratchpad = false,
   vaultCategories = [],
   onAddToVault,
@@ -164,6 +166,9 @@ export function MultiSelectBar({
           </button>
         </div>
 
+        {!inBinOrScratchpad&&<select aria-label="Rate selection" value="" style={{background:'#20252b',color:'white',padding:7,borderRadius:7}}
+          onChange={e=>onRate(e.target.value as Review)}><option value="" disabled>Rate selection</option>
+          {Object.entries(reviews).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>}
         {onAddToVault && vaultCategories.length > 0 && !inBinOrScratchpad && (
           <button
             type="button"

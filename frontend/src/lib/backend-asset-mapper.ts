@@ -43,7 +43,10 @@ export function backendAssetToStudio(asset: BackendAsset, client: DesktopBackend
     createdAt: Number.isFinite(asset.timestamp)
       ? new Date(asset.timestamp).toISOString().slice(0, 10)
       : 'Unknown',
-    collection: asset.vault_category ?? (asset.library_category === 'generated' ? 'Generated' : asset.library_category === 'source' ? 'Source Images' : 'Others'),
+    batchId: typeof asset.metadata?.batch_id==='string'?asset.metadata.batch_id:undefined,
+    aspect: asset.aspect_ratio,
+    assetType: asset.asset_type,
+    collection: (asset.library_category === "working" ? "Working" : asset.library_category === 'generated' ? 'Generated' : asset.library_category === 'source' ? 'Source Images' : 'Others'),
     ratio: approximateRatio(asset.aspect_ratio),
     keeper: asset.curation_state === 'keeper' || asset.curation_state === 'final',
     curationState: asset.curation_state,

@@ -110,8 +110,8 @@ export function createDesktopBackend(connection: LocalBackendConnection, bridge 
       request<{ updated: string[] }>('POST', '/api/assets/batch', payload),
     emptyTrash: () =>
       request<{ deleted: string[] }>('POST', '/api/assets/empty-trash'),
-    importAsset: (base64_data: string, filename: string, vault_category?: string | null, parent_id?: string) =>
-      request<{ asset: BackendAsset }>('POST', '/api/assets/import', { base64_data, filename, vault_category, parent_id }),
+    importAsset: (base64_data: string, filename: string, vault_category?: string | null, parent_id?: string, kind = "source", tags: string[] = [], reuse = false) =>
+      request<{ asset: BackendAsset; reused?: boolean }>('POST', '/api/assets/import', { base64_data, filename, vault_category, parent_id, kind, tags, reuse }),
     deleteAsset: (assetId: string) =>
       request<{ ok: boolean }>('DELETE', `/api/assets/${encodeURIComponent(assetId)}`),
     generate: (payload: {

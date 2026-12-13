@@ -8,7 +8,7 @@ import {useCanvasDocuments,documentFor,fitScale,zoomAround,clampPoint,rectFrom,n
 import {adjusted,maskRaster,imageRaster,asFile,downloadFile,canvas} from './raster';
 import {useCanvasImage} from './useCanvasImage';
 
-interface Props {asset:StudioAsset;compare:StudioAsset;docId:string;tool:WorkspaceTool;onTool:(t:WorkspaceTool)=>void;onZoom:(n:number)=>void;onToast:(a:string,b?:string)=>void;onImport:(f:File,parentId?:string)=>void;onAttach:(f:File)=>void;commands: {current:CanvasCommands|null};}
+interface Props {asset:StudioAsset;compare:StudioAsset;docId:string;tool:WorkspaceTool;onTool:(t:WorkspaceTool)=>void;onZoom:(n:number)=>void;onToast:(a:string,b?:string)=>void;onImport:(f:File,parentId?:string,kind?:string,snapshot?:string)=>void;onAttach:(f:File,parent?:string,kind?:string)=>void;commands: {current:CanvasCommands|null};}
 export interface CanvasCommands {fit:()=>void;zoom:(factor:number)=>void;undo:()=>void;redo:()=>void;viewOptions:()=>void;copy:()=>void;save:()=>void;}
 type Comparison='curtain'|'split'|'blink'|'difference';
 type Gesture={kind:'pan';start:Point;x:number;y:number}|{kind:'mask';stroke:Stroke}|{kind:'crop';start:Point}|{kind:'compare'};
@@ -42,7 +42,44 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  const angle=rotation*Math.PI/180;
  const imageCenter={x:region.x+region.width/2,y:region.y+region.height/2};
  function toImage(p:Point){const x=p.x-cx,y=p.y-cy;return {x:(x*Math.cos(angle)+y*Math.sin(angle))/sx+imageCenter.x,y:(-x*Math.sin(angle)+y*Math.cos(angle))/sy+imageCenter.y};}
- useLayoutEffect(()=>{const el=root.current;if(!el)return;const measure=()=>setSize({width:Math.max(1,el.clientWidth),height:Math.max(1,el.clientHeight)});measure();const obs=new ResizeObserver(measure);obs.observe(el);return()=>obs.disconnect();},[]);
+ // While the drawer is moving, scale the fitted preview without reallocating
+ // Konva's backing buffers or sending zoom updates through the whole app.
+ useLayoutEffect(()=>{
+   const el=root.current;
+   if(!el)return;
+   let timer=0;
+   const stage=el.querySelector<HTMLElement>('.konvajs-content');
+   const commitSize=()=>{
+     const width=el.clientWidth,height=el.clientHeight;
+     if(width&&height&&(width!==size.width||height!==size.height))setSize({width,height});
+   };
+   const measure=()=>{
+     const width=el.clientWidth,height=el.clientHeight;
+     window.clearTimeout(timer);
+     if(!stage||!image||tool!=='pan'||camera.mode!=='fit'||gesture.current||size.width<=1||size.height<=1){
+       commitSize();
+       return;
+     }
+     if(!width||!height||width===size.width&&height===size.height){
+       stage.style.removeProperty('transform');
+       return;
+     }
+     const factor=fitScale(width,height,rw,rh)/scale;
+     const x=(width-size.width)/2+camera.x*(1-factor);
+     const y=(height-size.height)/2+camera.y*(1-factor);
+     stage.style.transform='translate3d('+x+'px,'+y+'px,0) scale('+factor+')';
+     timer=window.setTimeout(commitSize,80);
+   };
+   commitSize();
+   const observer=new ResizeObserver(measure);
+   observer.observe(el);
+   return ()=>{
+     observer.disconnect();
+     window.clearTimeout(timer);
+     stage?.style.removeProperty('transform');
+   };
+ },[size.width,size.height,image,tool,camera.mode,camera.x,camera.y,rw,rh,scale]);
+
  useEffect(()=>{setCropDraft(null);setLive(null);setHover(null);setDraftAdjust(null);setViewRotation(0);setViewFlip(false);gesture.current=null;},[docId]);
  useEffect(()=>{onZoom(scale*100);},[scale,onZoom]);
  function fit(){setCamera(docId,{mode:'fit',scale:1,x:0,y:0});}
@@ -70,7 +107,26 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  if(g.kind==='compare')setSplit(Math.max(0,Math.min(100,p.x/size.width*100)));}
  function up(e:ReactPointerEvent<HTMLDivElement>,cancel=false){const g=gesture.current;gesture.current=null;if(g?.kind==='mask'&&!cancel)commit(docId,{...edit,strokes:[...edit.strokes,g.stroke]});setLive(null);if(cancel)setCropDraft(null);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}
  function update(p:Partial<Edit>){commit(docId,{...edit,...p});}
- async function exportImage(action:'download'|'reference'|'import'|'clipboard'|'mask'){if(!image)return;if(action!=='mask'&&!readable){onToast('Export unavailable','The image server did not permit pixel access.');return;}try{const result=action==='mask'?maskRaster(w,h,edit,false,imported.image):imageRaster(image,tool==='crop'&&cropDraft&&cropDraft.width>=1&&cropDraft.height>=1?{...edit,crop:cropDraft}:edit);const file=await asFile(result,asset.title.replace(/[^a-z0-9_-]+/gi,'-')+(action==='mask'?'-mask':'-edited')+'.png');if(action==='reference')onAttach(file);else if(action==='import')onImport(file,asset.id);else if(action==='clipboard'){await writeClipboardPng(file);onToast('Image copied');}else downloadFile(file);}catch(e){onToast('Canvas export failed',String(e));}}
+ async function exportImage(action:'annotation'|'work-mask'|'work-copy'|'download'|'reference'|'import'|'clipboard'|'mask'){
+  if(!image)return;
+  const maskOnly=action==='mask'||action==='work-mask';
+  if(!maskOnly&&!readable){onToast('Export unavailable','The image server did not permit pixel access.');return;}
+  if((maskOnly||action==='annotation')&&edit.importedMask&&!imported.image){onToast('Wait for the mask to load');return;}
+  try{
+   const outputEdit=tool==='crop'&&cropDraft&&cropDraft.width>=1&&cropDraft.height>=1?{...edit,crop:cropDraft}:edit;
+   const marks=action==='annotation'?maskRaster(w,h,edit,true,imported.image):undefined;
+   const result=maskOnly?maskRaster(w,h,edit,false,imported.image):imageRaster(image,outputEdit,marks,overlay/100);
+   const suffix=maskOnly?'mask':marks?'annotated':'edited';
+   const file=await asFile(result,asset.title.replace(/[^a-z0-9_-]+/gi,'-')+'-'+suffix+'.png');
+   if(action==='annotation'||action==='work-mask')onImport(file,asset.id,maskOnly?'mask':'annotation',docId);
+   else if(action==='work-copy')onImport(file,asset.id,tool==='crop'?'crop':'temporary');
+   else if(action==='reference')onAttach(file,asset.id,tool==='crop'?'crop':'temporary');
+   else if(action==='import')onImport(file,asset.id);
+   else if(action==='clipboard'){await writeClipboardPng(file);onToast('Image copied');}
+   else downloadFile(file);
+  }catch(e){onToast('Canvas export failed',String(e));}
+ }
+
  const drawImage=(im:CanvasImageSource|null|undefined)=>{
   if(!im)return null;
   // Preserve comparison source proportions; align its center to the main image.
@@ -82,7 +138,8 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  const scene=(im:CanvasImageSource|null|undefined,offset=0,extraScale=1)=><Group x={cx+offset} y={cy} scaleX={sx*extraScale} scaleY={sy*extraScale} rotation={rotation} offsetX={imageCenter.x} offsetY={imageCenter.y} clipX={region.x} clipY={region.y} clipWidth={region.width} clipHeight={region.height}>{drawImage(im)}</Group>;
  const range=(label:string,value:number,min:number,max:number,step:number,change:(v:number)=>void,finish?:()=>void)=><label className="ark-v2-range"><span>{label}<output>{Number(value.toFixed(2))}</output></span><input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>change(Number(e.target.value))} onPointerUp={finish} onKeyUp={finish}/></label>;
  const adjustmentKeys=Object.keys(neutral) as (keyof Adjustments)[];
- return <div ref={root} tabIndex={0} className="ark-konva-surface stage-image" data-canvas-ready={Boolean(image)} aria-label="Konva image surface" onPaste={e=>{if(isTextInput(e.target))return;const files=pastedImages(e.clipboardData);if(files.length){e.preventDefault();e.stopPropagation();onImport(files[0]);}}} onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onPointerLeave={()=>setHover(null)} style={{cursor:tool==='pan'?'grab':tool==='mask'||tool==='crop'?'crosshair':tool==='inspect'?'crosshair':'default'}}>
+ return <div ref={root} tabIndex={0} className="ark-konva-surface stage-image" data-canvas-ready={Boolean(image)} aria-label="Konva image surface" onPaste={e=>{if(isTextInput(e.target))return;const files=pastedImages(e.clipboardData);if(files.length){e.preventDefault();e.stopPropagation();files.forEach(f=>onImport(f));}}} onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onPointerLeave={()=>setHover(null)} style={{cursor:tool==='pan'?'grab':tool==='mask'||tool==='crop'?'crosshair':tool==='inspect'?'crosshair':'default'}}>
+  {image&&<div className="canvas-status">{doc.past.length||cropDraft?'Editing · original unchanged':asset.libraryCategory==='working'?'Working file':asset.id.startsWith('demo-')?'Preview':'Library original'}</div>}
   {!image?<div className="ark-v2-loading">{error?'Image could not be loaded':'Loading image…'}</div>:<Stage width={size.width} height={size.height} listening={false}>
     <Layer listening={false}>
       {tool==='compare'&&other.image?(comparison==='split'?<><Group clipX={0} clipY={0} clipWidth={size.width/2} clipHeight={size.height}>{scene(swapped?other.image:preview,-size.width/4,.5)}</Group><Group clipX={size.width/2} clipY={0} clipWidth={size.width/2} clipHeight={size.height}>{scene(swapped?preview:other.image,size.width/4,.5)}</Group><Line points={[size.width/2,0,size.width/2,size.height]} stroke="#aebacc" strokeWidth={1}/></>:comparison==='blink'?scene(blink?other.image:preview):comparison==='difference'?scene(diff??preview):<>{scene(swapped?other.image:preview)}<Group clipX={0} clipY={0} clipWidth={size.width*split/100} clipHeight={size.height}>{scene(swapped?preview:other.image)}</Group><Line points={[size.width*split/100,0,size.width*split/100,size.height]} stroke="#e5edf9" strokeWidth={1.5}/><Circle x={size.width*split/100} y={size.height/2} radius={14} fill="#303947" stroke="#dce5f2"/><Text x={size.width*split/100-8} y={size.height/2-7} text="↔" fill="white" fontSize={15}/></>):scene(preview)}
@@ -115,12 +172,12 @@ export function CanvasSurface({asset,compare,docId,tool,onTool,onZoom,onToast,on
  })()}</div><button onClick={fit}>Fit view</button><small>{w} × {h} · {Math.round(scale*100)}%</small></div>}
   {image&&tool!=='pan'&&tool!=='board'&&<div className="ark-v2-inspector ark-v2-tool-panel" onPointerDown={e=>e.stopPropagation()}>
    {tool==='inspect'&&<><h4><ScanSearch size={16}/> Detail lens</h4>{range('Magnification',lensZoom,2,8,.5,setLensZoom)}{range('Diameter',lensSize,80,260,10,setLensSize)}<small>{pixel||'Move over the image'}</small></>}
-   {tool==='mask'&&<><h4><Brush size={16}/> Mask studio</h4><div className="ark-v2-actions"><button aria-pressed={!brush.erase} onClick={()=>setBrush(b=>({...b,erase:false}))}><Brush size={14}/> Paint</button><button aria-pressed={brush.erase} onClick={()=>setBrush(b=>({...b,erase:true}))}><Eraser size={14}/> Erase</button></div><select aria-label="Mask shape" value={brush.shape} onChange={e=>setBrush(b=>({...b,shape:e.target.value as Stroke['shape']}))}><option value="brush">Brush</option><option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="lasso">Lasso</option></select>{range('Brush size',brush.size,1,400,1,v=>setBrush(b=>({...b,size:v})))}{range('Hardness',brush.hardness,0,100,1,v=>setBrush(b=>({...b,hardness:v})))}{range('Brush opacity',brush.opacity,1,100,1,v=>setBrush(b=>({...b,opacity:v})))}{range('Overlay opacity',overlay,0,100,1,setOverlay)}{range('Feather',edit.feather,0,40,1,v=>update({feather:v}))}<div className="ark-v2-actions"><button aria-pressed={showMask} onClick={()=>setShowMask(v=>!v)}><Eye size={14}/> Overlay</button><button aria-pressed={edit.invert} onClick={()=>update({invert:!edit.invert})}>Invert</button><button onClick={()=>update({strokes:[],invert:false,feather:0,importedMask:undefined})}>Clear</button></div><label className="ark-v2-mask-import">Import mask<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Import mask" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;const reader=new FileReader();reader.onload=()=>{const src=String(reader.result);const im=new Image();im.onload=()=>{if(im.naturalWidth!==w||im.naturalHeight!==h){onToast('Mask dimensions do not match',`Expected ${w} × ${h}`);return;}commit(docId,{...edit,importedMask:src,strokes:[],invert:false,feather:0});};im.onerror=()=>onToast('Invalid mask image');im.src=src;};reader.readAsDataURL(file);}}/></label><button disabled={!!edit.importedMask&&!imported.image} onClick={()=>void exportImage('mask')}><Download size={14}/> Export mask</button><small>Local mask · not sent to generation API</small></>}
+   {tool==='mask'&&<><h4><Brush size={16}/> Mask & annotation</h4><button disabled={!readable||!showMask||!overlay} onClick={()=>void exportImage('annotation')}>Save annotated image</button><div className="ark-v2-actions"><button aria-pressed={!brush.erase} onClick={()=>setBrush(b=>({...b,erase:false}))}><Brush size={14}/> Paint</button><button aria-pressed={brush.erase} onClick={()=>setBrush(b=>({...b,erase:true}))}><Eraser size={14}/> Erase</button></div><select aria-label="Mask shape" value={brush.shape} onChange={e=>setBrush(b=>({...b,shape:e.target.value as Stroke['shape']}))}><option value="brush">Brush</option><option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="lasso">Lasso</option></select>{range('Brush size',brush.size,1,400,1,v=>setBrush(b=>({...b,size:v})))}{range('Hardness',brush.hardness,0,100,1,v=>setBrush(b=>({...b,hardness:v})))}{range('Brush opacity',brush.opacity,1,100,1,v=>setBrush(b=>({...b,opacity:v})))}{range('Overlay opacity',overlay,0,100,1,setOverlay)}{range('Feather',edit.feather,0,40,1,v=>update({feather:v}))}<div className="ark-v2-actions"><button aria-pressed={showMask} onClick={()=>setShowMask(v=>!v)}><Eye size={14}/> Overlay</button><button aria-pressed={edit.invert} onClick={()=>update({invert:!edit.invert})}>Invert</button><button onClick={()=>update({strokes:[],invert:false,feather:0,importedMask:undefined})}>Clear</button></div><label className="ark-v2-mask-import">Import mask<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Import mask" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;const reader=new FileReader();reader.onload=()=>{const src=String(reader.result);const im=new Image();im.onload=()=>{if(im.naturalWidth!==w||im.naturalHeight!==h){onToast('Mask dimensions do not match',`Expected ${w} × ${h}`);return;}commit(docId,{...edit,importedMask:src,strokes:[],invert:false,feather:0});};im.onerror=()=>onToast('Invalid mask image');im.src=src;};reader.readAsDataURL(file);}}/></label><button disabled={!!edit.importedMask&&!imported.image} onClick={()=>void exportImage('mask')}><Download size={14}/> Export mask</button><small>Local mask · not sent to generation API</small></>}
    {tool==='crop'&&<><h4><Crop size={16}/> Transform</h4><select aria-label="Crop aspect ratio" value={ratio} onChange={e=>{setRatio(e.target.value);setCropDraft(null);}}>{['free','1:1','4:3','3:4','16:9','9:16'].map(r=><option key={r}>{r}</option>)}</select><small>Drag on image to select crop · {cropDraft?Math.round(cropDraft.width)+' × '+Math.round(cropDraft.height):'no selection'}</small><div className="ark-v2-actions"><button title="Rotate image counterclockwise" onClick={()=>update({rotation:(edit.rotation+270)%360})}><RotateCcw size={14}/></button><button title="Rotate image clockwise" onClick={()=>update({rotation:(edit.rotation+90)%360})}><RotateCw size={14}/></button><button title="Flip image horizontally" onClick={()=>update({flipX:!edit.flipX})}><FlipHorizontal size={14}/></button><button title="Flip image vertically" onClick={()=>update({flipY:!edit.flipY})}><FlipVertical size={14}/></button></div><button disabled={!cropDraft||cropDraft.width<1||cropDraft.height<1} onClick={()=>{if(cropDraft){update({crop:{x:Math.round(cropDraft.x),y:Math.round(cropDraft.y),width:Math.max(1,Math.round(cropDraft.width)),height:Math.max(1,Math.round(cropDraft.height))}});setCropDraft(null);fit();onTool('pan');}}}>Apply crop</button><button onClick={()=>{update({crop:null});setCropDraft(null);fit();}}>Reset crop</button><button disabled={!readable} onClick={()=>void exportImage('reference')}><ImagePlus size={14}/> Attach crop as reference</button></>}
    {tool==='adjust'&&<><h4><SlidersHorizontal size={16}/> Adjustments</h4>{histogram&&<svg className="ark-v2-histogram" viewBox="0 0 189 46" role="img" aria-label="RGB histogram">{histogram.map((path,i)=><path key={i} d={path} fill={['#e78288','#85c99c','#86aef1'][i]} fillOpacity=".28" stroke={['#e78288','#85c99c','#86aef1'][i]} strokeWidth=".8"/>)}</svg>}{adjustmentKeys.map(k=>range(k[0].toUpperCase()+k.slice(1),(draftAdjust??edit.adjustments)[k],k==='exposure'?-2:-100,k==='exposure'?2:100,k==='exposure'?.05:1,v=>setDraftAdjust(a=>({... (a??edit.adjustments),[k]:v})),()=>{if(draftAdjust){update({adjustments:draftAdjust});setDraftAdjust(null);}}))}<div className="ark-v2-actions"><button aria-pressed={original} onClick={()=>setOriginal(v=>!v)}>Original</button><button onClick={()=>{setDraftAdjust(null);update({adjustments:{...neutral}});}}>Reset</button></div>{!readable&&<small>Pixel access unavailable for this source.</small>}</>}
    {tool==='compare'&&<><h4><ArrowLeftRight size={16}/> Comparison</h4><select aria-label="Comparison mode" value={comparison} onChange={e=>setComparison(e.target.value as Comparison)}>{['curtain','split','blink','difference'].map(v=><option key={v}>{v}</option>)}</select>{comparison==='curtain'&&range('Reveal',split,0,100,1,setSplit)}<button onClick={()=>setSwapped(v=>!v)}><ArrowLeftRight size={14}/> Swap images</button><small>{asset.title} / {compare.title}</small>{comparison==='difference'&&!diff&&<small>Difference requires pixel access to both images.</small>}</>}
    <div className="ark-v2-actions"><button disabled={!doc.past.length} title="Undo edit" onClick={()=>undo(docId)}><Undo2 size={14}/></button><button disabled={!doc.future.length} title="Redo edit" onClick={()=>redo(docId)}><Redo2 size={14}/></button><button title="Reset edits" onClick={()=>{commit(docId,freshEdit());setCropDraft(null);}}>Reset edits</button></div>
-   {tool!=='compare'&&tool!=='inspect'&&<div className="ark-v2-export"><button disabled={!readable} onClick={()=>void exportImage('download')}><Download size={14}/> Export PNG</button><button disabled={!readable} onClick={()=>void exportImage('clipboard')}>Copy image</button><button disabled={!readable} onClick={()=>void exportImage('import')}>Import edited copy</button></div>}
+   {tool!=='compare'&&tool!=='inspect'&&<div className="ark-v2-export"><button disabled={!readable} onClick={()=>void exportImage('download')}><Download size={14}/> Export PNG</button><button disabled={!readable} onClick={()=>void exportImage('clipboard')}>Copy image</button><button disabled={!readable} onClick={()=>void exportImage('import')}>Save version</button><button disabled={!readable} onClick={()=>void exportImage(tool==='mask'?'work-mask':'work-copy')}>{tool==='mask'?'Save working mask':'Save working copy'}</button></div>}
   </div>}
   {tool==='pan'&&viewOptions&&<div className="ark-v2-inspector ark-v2-image-actions" onPointerDown={e=>e.stopPropagation()}><button title="Undo edit" disabled={!doc.past.length} onClick={()=>undo(docId)}><Undo2 size={14}/></button><button title="Redo edit" disabled={!doc.future.length} onClick={()=>redo(docId)}><Redo2 size={14}/></button><button disabled={!readable} title="Export edited image" onClick={()=>void exportImage('download')}><Download size={14}/></button><button title="Open adjustments" onClick={()=>onTool('adjust')}><SlidersHorizontal size={14}/></button></div>}
  </div>;

@@ -1,0 +1,150 @@
+/* Creation keeps the full GridStack layout. Exploration borrows the right side. */
+.ark-app .app-content {min-width:0;padding-right:6px}
+.ark-app .app-content .topbar {padding-right:18px}
+.ark-app .photo-archive .archive-cell {transition:left .18s ease,width .18s ease,height .18s ease}
+@media(prefers-reduced-motion:reduce){.ark-app .photo-archive .archive-cell {transition:none}}
+.ark-grid-shell {--rail:28px;--explore-width:60%;--ease:cubic-bezier(.35,.05,.22,1);--motion:440ms;isolation:isolate}
+.ark-grid-shell .ark-workspace-grid {width:calc(100% - var(--rail))}
+.ark-grid-shell .ark-workspace-grid[data-editing=false]>[data-panel=canvas] {
+  transition:width var(--motion) var(--ease),left var(--motion) var(--ease),top var(--motion) var(--ease),height var(--motion) var(--ease)
+}
+.ark-grid-shell:has(.explorer[data-open=true]) {--motion:560ms}
+.ark-grid-shell:has(.explorer[data-open=true]) .ark-workspace-grid>[data-panel=canvas] {
+  width:max(340px,calc(100% - var(--explore-width) - 16px))!important;left:0!important;top:0!important;height:100%!important;z-index:4;
+}
+.ark-grid-shell:has(.explorer[data-open=true]) [data-panel=controls] {pointer-events:none;opacity:.32}
+.ark-grid-shell [data-panel=controls] {transition:opacity var(--motion) var(--ease)}
+.ark-grid-shell:has(.explorer[data-resizing=true]) [data-panel=canvas] {transition:none!important}
+.ark-app[data-focus=true] .ark-grid-shell .ark-workspace-grid {width:100%}
+.ark-app[data-focus=true] .ark-workspace-grid>[data-panel=canvas] {width:100%!important;height:100%!important;left:0!important;top:0!important}
+.ark-app[data-focus=true] :is([data-panel=controls],.workspace-tabs,.reference-host,.canvas-status) {display:none!important}
+.ark-app[data-focus=true] .ark-canvas-toolbar {opacity:.12;transition:opacity .2s}
+.ark-app[data-focus=true] .ark-canvas-toolbar:is(:hover,:focus-within) {opacity:1}
+.explorer {position:absolute;inset:4px 0;z-index:30;pointer-events:none;overflow:clip;overflow-clip-margin:0}
+.archive-rail {pointer-events:auto;display:flex;position:absolute;right:0;top:0;bottom:0;flex-direction:column;align-items:center;justify-content:center;gap:15px;width:var(--rail);color:var(--text-soft);border:0;background:transparent}
+.archive-rail:before,.archive-rail:after {content:'';width:1px;height:17%;background:linear-gradient(transparent,#ffffff40)}
+.archive-rail:after {transform:rotate(180deg)}
+.archive-rail span {writing-mode:vertical-rl;font-size:10px;letter-spacing:.25em;text-transform:uppercase}
+.archive-rail i {width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.archive-rail:is(:hover,[aria-pressed=true]) {color:var(--accent)}
+.archive-sheet {position:absolute;right:var(--rail);top:0;bottom:0;width:min(calc(100% - 368px),var(--drawer-size));min-width:min(340px,calc(100% - var(--rail)));border:1px solid #ffffff21;border-radius:20px;
+  background:linear-gradient(125deg,#ffffff08,transparent 55%),color-mix(in srgb,var(--theme-base) 87%,transparent);
+  backdrop-filter:blur(24px) saturate(130%);box-shadow:-24px 4px 52px #0005,inset 0 1px #ffffff0a;
+  transform:translate3d(calc(100% + 40px),0,0);opacity:0;visibility:hidden;
+  transition:transform var(--motion) var(--ease),opacity var(--motion) var(--ease),visibility 0s var(--motion);container-type:inline-size}
+.explorer[data-open=true] .archive-sheet {transform:translate3d(0,0,0);opacity:1;pointer-events:auto;visibility:visible;transition-delay:0s}
+.archive-grip {position:absolute;left:-7px;top:3%;bottom:3%;width:14px;cursor:ew-resize;touch-action:none;z-index:5}
+.archive-grip:after {content:'';position:absolute;left:5px;top:44%;height:12%;width:3px;background:#ffffff3d;border-radius:6px}
+.archive-grip:hover:after {background:var(--accent)}
+.archive-window-actions {position:absolute;right:14px;top:19px;display:flex;gap:3px}
+.photo-archive {display:flex;height:100%;flex-direction:column;min-height:0;padding:16px 18px 0;color:var(--text,#e6eaf2)}
+.photo-archive header,.archive-tools,.archive-tools nav,.archive-search,.archive-sort,.archive-scale,.archive-chips {display:flex;align-items:center;gap:9px}
+.photo-archive header {padding-right:66px;min-height:38px}
+.photo-archive h2 {font:500 32px/1 'Cormorant Garamond',Georgia,serif;letter-spacing:-.03em;margin:0}
+.photo-archive header>span,.archive-search kbd {font:11px/1.3 system-ui;color:var(--text-soft);white-space:nowrap}
+.archive-sheet :is(header button,.archive-import,.archive-window-actions button,.archive-tools button,.archive-chips button) {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;padding:6px;min-width:29px;min-height:29px;
+  border:0;border-radius:7px;background:none;color:var(--text-soft);font:500 12px/1.25 system-ui;transition:background .18s,color .18s;white-space:nowrap
+}
+.archive-sheet :is(header button,.archive-import,.archive-window-actions button,.archive-tools button,.archive-chips button):hover {color:var(--accent);background:#ffffff0c}
+.archive-sheet .archive-window-actions button[aria-pressed=true] {color:var(--accent)}
+.archive-search {margin-left:auto;flex:0 1 340px;min-width:90px;padding:0 10px;height:34px;border-radius:18px;background:#0002;box-shadow:inset 0 0 0 1px #ffffff15;color:var(--text-soft)}
+.archive-search:focus-within {box-shadow:inset 0 0 0 1px var(--accent)}
+.archive-search input {background:none;border:none;outline:none;min-width:0;flex:1;color:inherit;font-size:13px}
+.archive-search kbd {opacity:.7}
+.archive-import {position:relative}
+.archive-import input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.archive-tools {justify-content:space-between;gap:12px;margin:10px 0 14px;border-bottom:1px solid #ffffff14}
+.archive-tools nav {gap:12px;overflow-x:auto;scrollbar-width:none;margin-right:auto}
+.archive-tools nav button {position:relative;border-radius:0;padding:12px 0;color:var(--text-soft)}
+.archive-tools nav button[aria-pressed=true] {color:var(--accent)}
+.archive-tools nav button[aria-pressed=true]:after {content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:currentColor}
+.archive-sort,.archive-scale {gap:5px;color:var(--text-soft)}
+.archive-sheet select {font:12px system-ui;color:inherit;background:transparent;border:0;cursor:pointer}
+.archive-sheet option {color:#eee;background:#202631}
+.archive-scale input {width:clamp(62px,11cqw,138px);height:3px;accent-color:var(--accent);cursor:pointer}
+.archive-filter {position:relative}
+.archive-pop {position:absolute;z-index:6;top:36px;right:-72px;display:grid;gap:14px;padding:16px;width:245px;background:var(--theme-dialog);border:1px solid #ffffff24;border-radius:14px;box-shadow:0 14px 40px #0006}
+.archive-pop label {display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.archive-pop select {max-width:150px}
+.archive-chips {flex-wrap:wrap;margin:0 0 10px}
+.archive-chips button {background:#ffffff0c!important;color:var(--accent)!important}
+.archive-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#adbdd94a transparent}
+.archive-cell {position:absolute}
+.archive-cell .ark-library-tile {height:100%;border-radius:6px;background:#ffffff08;box-shadow:none}
+.archive-cell .ark-library-tile img {object-fit:cover}
+.ark-app .ark-library-tile:not(:hover,:focus-within) :is(.origin-chip,.rating-chip,.ark-tile-info,.ark-tile-more,.ark-tile-keeper,.tile-add) {opacity:0;pointer-events:none}
+.ark-app .ark-library-tile .origin-chip {display:none}
+.ark-app .ark-library-tile:is(:hover,:focus-within) :is(.ark-tile-more,.ark-tile-info) {opacity:1}
+.ark-app .ark-library-tile :is(.tile-add,.ark-tile-info,.ark-tile-more) {position:absolute;display:grid;place-items:center;width:27px;height:27px;border-radius:50%;color:white;z-index:4;background:#111722b8;backdrop-filter:blur(12px);border:1px solid #ffffff26;transition:opacity .18s,background .18s}
+.ark-app .ark-library-tile .tile-add {right:39px;top:6px}
+.ark-app .ark-library-tile .tile-add:hover {background:var(--accent);color:var(--theme-ink)}
+@container (max-width:760px){
+  .archive-tools {gap:6px;flex-wrap:wrap}
+  .archive-tools nav {flex-basis:100%;gap:18px;flex-wrap:wrap;row-gap:0}
+  .archive-filter {margin-right:auto}
+  .archive-pop {left:0;right:auto}
+  .archive-search kbd,.photo-archive header>span {display:none}
+  .archive-tools {padding-bottom:5px}
+}
+@container (max-width:490px){
+  .photo-archive header {flex-wrap:wrap;padding-right:58px}
+  .archive-search {order:5;flex-basis:100%}
+  .archive-tools nav {gap:12px}
+  .photo-archive {padding:14px 10px 0}
+}
+/* Floating inputs share the stage and follow its width. */
+.reference-host {
+  visibility:hidden;opacity:0;pointer-events:none;
+  transform:translate3d(-50%,12px,0);
+  transition:opacity 180ms ease,transform var(--motion) var(--ease),visibility 0s 180ms;
+  position:absolute;bottom:18px;left:50%;width:max-content;max-width:calc(100% - 40px);z-index:17}
+.ark-grid-shell:has(.explorer[data-open=true]) .reference-host {
+  visibility:visible;opacity:1;pointer-events:auto;transform:translate3d(-50%,0,0);
+  transition:opacity 260ms ease 160ms,transform var(--motion) var(--ease),visibility 0s;
+}
+.reference-host .floating-inputs {
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;max-width:100%;
+  border-radius:19px;border:1px solid #ffffff29;background:color-mix(in srgb,var(--theme-base) 72%,transparent);
+  box-shadow:0 14px 40px #0005,inset 0 1px #ffffff13;backdrop-filter:blur(20px) saturate(135%);padding:8px 12px 9px;transition:background .18s
+}
+.floating-inputs[data-drag=true] {outline:2px solid var(--accent);background:var(--theme-raised)}
+.reference-host .floating-inputs .section-topline {grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;margin:0;gap:12px}
+.reference-host .floating-inputs h3 {font:600 10px/1.25 system-ui;letter-spacing:.13em;text-transform:uppercase;color:var(--text-soft);margin:0;white-space:nowrap}
+.reference-host .floating-inputs h3 span {font-size:10px;letter-spacing:.04em;margin-left:6px;color:var(--accent)}
+.reference-host .section-topline button {padding:1px;min-height:18px}
+.ark-workspace-grid .reference-host .ark-attachment-grid {display:flex;align-items:flex-end;gap:7px;min-width:0;max-height:none;overflow-x:auto;scrollbar-width:thin;padding:13px 2px 1px;margin:0}
+.reference-host .floating-inputs :is(.reference-card,.ark-attachment-add) {height:62px;min-height:0;width:62px;flex:0 0 62px;border-radius:10px;aspect-ratio:1;margin:0;transform-origin:center bottom;transition:transform .22s cubic-bezier(.2,.78,.25,1)}
+.reference-host .floating-inputs .ark-attachment-add {border:1px dashed #ffffff42;background:#ffffff08}
+.reference-host .floating-inputs .ark-attachment-add span {width:100%;height:100%;border:0}
+.reference-host .reference-card:is(:hover,:focus-within) {transform:translateY(-3px) scale(1.14);z-index:2}
+.reference-host .reference-card:is(:hover,:focus-within) .reference-actions {opacity:1}
+.reference-host .reference-card .reference-actions {flex-direction:row;gap:1px;right:2px;top:2px}
+.reference-host .reference-card .reference-actions button {width:18px;height:18px;border-radius:5px}
+.reference-host .reference-index {display:none}
+.input-role {position:absolute;bottom:0;left:0;right:0;padding:12px 3px 4px;background:linear-gradient(transparent,#000c);color:white;font-size:9px;line-height:1.2;text-align:center;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;pointer-events:none}
+.reference-host .ark-reference-commands {display:flex;flex-direction:column;gap:1px;margin:8px 0 0}
+.reference-host .ark-reference-commands button {height:22px;min-height:0;width:26px;padding:0;border:none;background:none}
+.reference-host .ark-reference-commands button span {display:none}
+.reference-host .ark-reference-commands button svg {width:15px;height:15px}
+.reference-host .ark-reference-manage {position:absolute;bottom:calc(100% + 6px);right:0;display:grid;padding:9px;min-width:140px;border:1px solid var(--line);border-radius:12px;background:var(--theme-dialog)}
+.reference-host .ark-reference-manage button {padding:7px}
+.reference-host:has(.references-collapsed) {bottom:10px}
+.ark-grid-shell:has(.explorer[data-open=true]) .workspace-tabs {overflow-x:auto;scrollbar-width:none}
+.ark-grid-shell:has(.explorer[data-open=true]) .workspace-tabs select {max-width:115px}
+.ark-grid-shell:has(.explorer[data-open=true]) .workspace-tabs .workspace-tab {padding-inline:7px;font-size:11px}
+@media(prefers-reduced-motion:reduce){
+  .ark-grid-shell,.ark-grid-shell:has(.explorer[data-open=true]) {--motion:0ms}
+  .reference-host,.reference-host .reference-card {transition:none!important}
+}
+
+.ark-app .ark-workspace-grid .reference-host .floating-inputs .ark-attachment-add {width:62px;height:62px;min-width:62px;aspect-ratio:1}
+.reference-host[hidden],.explorer[hidden] {display:none!important}
+.ark-grid-shell:has(.explorer[data-open=true]) .ark-workspace-grid .workspace-panel {min-width:0}
+.ark-grid-shell .ark-konva-surface {transition:bottom var(--motion) var(--ease)}
+.ark-grid-shell:has(.explorer[data-open=true]) .image-shell:has(.reference-host:not([hidden]) .floating-inputs:not(.references-collapsed)) .ark-konva-surface {bottom:112px}
+.ark-app[data-focus=true] .ark-workspace-grid .image-shell .ark-v2-stage .ark-konva-surface {bottom:0!important}
+.ark-app .ark-workspace-grid .image-shell:fullscreen .reference-host {display:none}
+.ark-app .ark-workspace-grid .image-shell:fullscreen .ark-konva-surface {bottom:0!important}
+.archive-cell .ark-library-tile {transition:box-shadow .16s}
+.ark-app .photo-archive .archive-cell .ark-library-tile.is-selected::after {box-shadow:inset 0 0 0 2px var(--accent);border-radius:6px}

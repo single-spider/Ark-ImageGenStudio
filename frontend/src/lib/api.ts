@@ -22,7 +22,7 @@ export const mockStudioApi: StudioApi = {
       model: request.model,
       ratio: request.ratio,
       createdAt: new Date().toISOString().slice(0, 10),
-      collection: 'New Generations',
+      collection: 'Generated', libraryCategory: 'generated', timestamp: Date.now(),
       keeper: false,
       lineageId: request.lineageId ?? `demo-generated-${Date.now()}`,
       parentId: request.parentAssetId,

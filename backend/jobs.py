@@ -118,6 +118,7 @@ class JobQueue:
         batch = max(1, min(4, int(req.get("batch", 1))))
         now = int(time.time() * 1000)
         created: list[dict[str, Any]] = []
+        batch_id = uuid.uuid4().hex
 
         with db._db_lock:
             conn = db.get_conn()
@@ -126,6 +127,7 @@ class JobQueue:
                     job_id = f"job_{now}_{uuid.uuid4().hex[:6]}"
                     job = {
                         "id": job_id,
+                        "batch_id": batch_id,
                         "status": "queued",
                         "prompt": req["prompt"],
                         "model_name": req["model_name"],
@@ -339,6 +341,7 @@ class JobQueue:
             db.create_thumbnail(img_path, thumb_path)
             primary_ref = ref_ids[0] if ref_ids else None
             meta = {
+                "batch_id": job.get("batch_id"),
                 "prompt": job["prompt"],
                 "model": "DRY RUN TEST" if job["dry_run"] else model_name,
                 "model_code": model_code,

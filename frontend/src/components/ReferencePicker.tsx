@@ -26,7 +26,7 @@ export function ReferencePicker({ anchor, slot, assets, onPick, onImport, onClos
   const [limit, setLimit] = useState(80);
   const results = useMemo(() => filterLibrary(assets, {
     search: query.replace(/^@/, '').replaceAll('/', ' '),
-    scope: keepers ? 'keepers' : 'all',
+    review: keepers ? 'keeper' : '',
   }), [assets, query, keepers]);
   const detail = assets.find((asset) => asset.id === details);
 
@@ -82,7 +82,6 @@ export function ReferencePicker({ anchor, slot, assets, onPick, onImport, onClos
               {selected && <span className="ark-tile-selected"><Check size={13}/></span>}
               {asset.keeper && <span className="ark-tile-keeper"><Bookmark size={12} fill="currentColor"/></span>}
               <button type="button" className="ark-tile-info" aria-label={`Details of ${asset.title}`} onClick={() => setDetails((id) => id === asset.id ? null : asset.id)}><Info size={15}/></button>
-              <div className="ark-tile-hover"><span className="ark-tile-title">{asset.title}</span></div>
             </div>;
           })}
         </div> : <p className="ark-ref-picker-empty">No matching images.</p>}

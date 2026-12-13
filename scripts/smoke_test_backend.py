@@ -27,6 +27,7 @@ class BackendSmokeTests(unittest.TestCase):
         from scripts.synthetic_studio import _annotate_db_records, seed_synthetic_workspace
 
         cls.data_dir, cls.library_root = seed_synthetic_workspace(cls.work_dir)
+        os.environ["ARK_LEGACY_ROOT"] = str(cls.work_dir / "isolated-legacy")
         os.environ["ARK_STUDIO_DATA"] = str(cls.data_dir)
         os.environ["ARK_LIBRARY_ROOT"] = str(cls.library_root)
         os.environ["ARK_V2_TOKEN"] = "smoke-test-token"
@@ -87,6 +88,39 @@ class BackendSmokeTests(unittest.TestCase):
         node_ids = [n["asset"]["id"] for n in chain["nodes"]]
         self.assertIn("import_20260101_100000_000001", node_ids)
         self.assertIn("output_20260101_101000_000003", node_ids)
+
+    def test_working_storage_review_and_restore(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (10, 12), "teal").save(buf, format="PNG")
+        data = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        parent = "output_20260101_100500_000002"
+
+        def ingest(kind):
+            res = self.client.post("/api/assets/import", headers=self.headers, json={
+                "base64_data": data, "kind": kind, "parent_id": parent, "reuse": True,
+                "tags": ["example"],
+            })
+            self.assertEqual(res.status_code, 200, res.text)
+            return res.json()
+
+        asset = ingest("annotation")["asset"]
+        self.assertEqual(asset["library_category"], "working")
+        self.assertEqual(asset["vault_tags"], ["example"])
+        self.assertTrue(ingest("annotation")["reused"])
+        self.assertEqual(ingest("version")["asset"]["library_category"], "generated")
+        self.assertEqual(ingest("others")["asset"]["library_category"], "others")
+        self.client.post("/api/assets/sync", headers=self.headers)
+        for state in ["maybe", "rejected", "keeper", "scratchpad", "restore"]:
+            batch = self.client.post("/api/assets/batch", headers=self.headers,
+                                     json={"ids": [asset["id"]], "curation_state": state})
+            self.assertEqual(batch.json()["updated"], [asset["id"]])
+        items = self.client.get("/api/assets", headers=self.headers).json()["items"]
+        restored = next(a for a in items if a["id"] == asset["id"])
+        self.assertEqual(restored["curation_state"], "keeper")
+        self.assertEqual(restored["parent_id"], parent)
+        self.assertEqual(restored["asset_type"], "annotation")
+        page = self.client.get("/api/assets?limit=2&offset=1", headers=self.headers)
+        self.assertEqual(page.json()["items"], items[1:3])
 
     def test_import_tag_patch_batch_and_delete(self) -> None:
         buf = io.BytesIO()

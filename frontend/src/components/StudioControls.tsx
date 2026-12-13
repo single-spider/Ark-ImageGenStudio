@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {readClipboardImage,pastedImages} from '../lib/clipboard-images';
 import { useEffect, useRef, useState } from 'react';
 import { ReferencePicker } from './ReferencePicker';
@@ -7,6 +8,8 @@ import { PromptHistory } from './PromptHistory';
 import { SEEDREAM_MODELS, type AspectRatio, type ReferenceSlot, type StudioAsset } from '../types/studio';
 
 interface StudioControlsProps {
+  dockHost:HTMLDivElement|null;
+  onDropAsset:(id:string)=>void;
   visible?: boolean;
   references: ReferenceSlot[];
   assets: StudioAsset[];
@@ -50,7 +53,7 @@ const quickRatios: AspectRatio[] = ['1:1', '4:3', '3:4', '16:9', '9:16'];
 const models = Object.keys(SEEDREAM_MODELS);
 
 export function StudioControls({
-  visible = true, assets, references, onReferencePick, prompt, negativePrompt, model, ratio, resolution, seed, creativity,
+  dockHost,onDropAsset,visible = true, assets, references, onReferencePick, prompt, negativePrompt, model, ratio, resolution, seed, creativity,
   generating, isDesktopBackend = false, dryRun = false, batch = 1, latestError = null, onDismissError, onOpenLogs, apiConfig, onDryRunChange, onBatchChange, onSaveApiConfig, onTestApi, onReferencePreview, onReferenceReorder,
   onReferenceImport, onReferenceToggle, onReferenceClear,
   onPromptChange, onNegativePromptChange, onModelChange, onRatioChange,
@@ -161,20 +164,30 @@ export function StudioControls({
     }
   }
 
-  return (
-    <aside className="controls-panel" aria-label="Generation controls">
-      <div className="panel-heading controls-heading">
-        <div className="heading-left"><span className="eyebrow">02 / Studio controls</span></div>
-        <button type="button" className="icon-button soft" title="Studio shortcuts & help" aria-label="Studio controls help" onClick={() => onToast('Studio Controls', 'Attach references, pick aspect ratio, and press Ctrl+Enter to generate.')}><CircleHelp size={16} /></button>
-      </div>
+  const dockFileRef = useRef<HTMLInputElement>(null);
+  const [dockExpanded, setDockExpanded] = useState(true);
 
-      <div className="ark-controls-scroll">
-      <section className={`control-section reference-section ${referenceOpen ? '' : 'references-collapsed'}`}>
+  function referenceSection(floating:boolean) {
+    const inputRef = floating ? dockFileRef : fileRef;
+    const expanded = floating ? dockExpanded : referenceOpen;
+    const setExpanded = floating ? setDockExpanded : setReferenceOpen;
+    return (<section aria-label="Input references"
+        onDragOver={e=>{if(e.dataTransfer.types.includes('application/x-ark-asset-id')||e.dataTransfer.types.includes('Files')){
+          e.preventDefault();e.dataTransfer.dropEffect='copy';e.currentTarget.dataset.drag='true';
+        }}}
+        onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))delete e.currentTarget.dataset.drag;}}
+        onDrop={e=>{
+          e.preventDefault();delete e.currentTarget.dataset.drag;
+          const id=e.dataTransfer.getData('application/x-ark-asset-id');
+          if(id)onDropAsset(id);
+          else if(e.dataTransfer.files.length)importFiles(Array.from(e.dataTransfer.files));
+        }}
+        className={`${floating ? 'floating-inputs' : 'control-section'} reference-section ${expanded ? '' : 'references-collapsed'}`}>
         <div className="section-topline">
-          <div><span className="section-kicker">INPUT MATERIAL</span><h3>References <span className="count-muted">{attachments.length}/{modelCfg.max_reference_images}</span></h3></div>
-          <button type="button" className="text-icon-button" aria-label={referenceOpen ? 'Collapse references' : 'Expand references'} onClick={() => { setPicker(null); setReferenceOpen(open => !open); }} aria-expanded={referenceOpen}>{referenceOpen ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}</button>
+          <div>{!floating && <span className="section-kicker">INPUT MATERIAL</span>}<h3>{floating ? 'Input references' : 'References'} <span className="count-muted">{attachments.length}/{modelCfg.max_reference_images}</span></h3></div>
+          <button type="button" className="text-icon-button" aria-label={expanded ? 'Collapse references' : 'Expand references'} onClick={() => { setPicker(null); setExpanded(open => !open); }} aria-expanded={expanded}>{expanded ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}</button>
         </div>
-        {referenceOpen && <>
+        {expanded && <>
           <div className="reference-grid ark-attachment-grid">
             {attachments.map((reference,index) => <div key={reference.id} data-reference-id={reference.id} className={`reference-card ark-attachment ${!reference.enabled ? 'disabled' : ''}`}
               draggable onDragStart={event => { setDragId(reference.id); event.dataTransfer.setData('text/plain', reference.id); event.dataTransfer.effectAllowed='move'; }}
@@ -182,6 +195,7 @@ export function StudioControls({
               onDrop={event => { event.preventDefault(); if(dragId) onReferenceReorder(dragId,reference.id); setDragId(null); }}>
               <button className="ark-attachment-preview" type="button" aria-label={`Preview reference ${index+1}`} onClick={() => onReferencePreview(reference.id)}><img draggable={false} src={reference.src!} alt={`Reference ${index+1}`}/></button>
               <span className="reference-index">{index+1}</span>
+              {floating && <span className="input-role">{assets.find(a=>a.id===reference.assetId)?.vaultCategory??reference.role}</span>}
               {reference.enabled && attachments.slice(0,index+1).filter(r=>r.enabled).length > modelCfg.max_reference_images && <span className="ark-reference-limit">Over model limit</span>}
               <div className="reference-actions">
                 <button type="button" aria-label={reference.enabled ? 'Mute reference' : 'Enable reference'} title={reference.enabled ? 'Mute reference' : 'Enable reference'} aria-pressed={reference.enabled} onClick={() => onReferenceToggle(reference.id)}>{reference.enabled ? <Check size={12}/> : <Minus size={12}/>}</button>
@@ -192,10 +206,10 @@ export function StudioControls({
             {remaining>0 && <button type="button" className="ark-attachment-add" aria-label="Add reference" aria-haspopup="dialog" onClick={event => openPicker(event.currentTarget)}><span><Plus size={26}/></span></button>}
           </div>
           <div className="ark-reference-commands">
-            <button type="button" disabled={!remaining} onClick={() => { void pasteImage(); }} onPaste={event => { const files=pastedImages(event.clipboardData); if(files.length){event.preventDefault(); importFiles(files);} }}><ClipboardPaste size={17}/><span>Paste image</span></button>
-            <button type="button" disabled={!remaining} onClick={() => fileRef.current?.click()}><FolderOpen size={17}/><span>Import files</span></button>
-            <button type="button" aria-expanded={manageOpen} onClick={() => setManageOpen(open => !open)}><Layers size={17}/><span>Manage</span></button>
-            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={event => { importFiles(Array.from(event.target.files ?? [])); event.target.value=''; }}/>
+            <button title="Paste image" aria-label="Paste image" type="button" disabled={!remaining} onClick={() => { void pasteImage(); }} onPaste={event => { const files=pastedImages(event.clipboardData); if(files.length){event.preventDefault(); importFiles(files);} }}><ClipboardPaste size={17}/><span>Paste image</span></button>
+            <button title="Import files" aria-label="Import files" type="button" disabled={!remaining} onClick={() => inputRef.current?.click()}><FolderOpen size={17}/><span>Import files</span></button>
+            <button title="Manage" aria-label="Manage" type="button" aria-expanded={manageOpen} onClick={() => setManageOpen(open => !open)}><Layers size={17}/><span>Manage</span></button>
+            <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={event => { importFiles(Array.from(event.target.files ?? [])); event.target.value=''; }}/>
           </div>
           {manageOpen && <div className="ark-reference-manage">
             <button type="button" onClick={() => attachments.filter(r=>r.enabled).forEach(r=>onReferenceToggle(r.id))}>Mute all</button>
@@ -204,6 +218,20 @@ export function StudioControls({
           </div>}
         </>}
       </section>
+    );
+  }
+
+
+  return (
+    <aside className="controls-panel" aria-label="Generation controls">
+      <div className="panel-heading controls-heading">
+        <div className="heading-left"><span className="eyebrow">02 / Studio controls</span></div>
+        <button type="button" className="icon-button soft" title="Studio shortcuts & help" aria-label="Studio controls help" onClick={() => onToast('Studio Controls', 'Attach references, pick aspect ratio, and press Ctrl+Enter to generate.')}><CircleHelp size={16} /></button>
+      </div>
+
+      <div className="ark-controls-scroll">
+      {referenceSection(false)}
+      {dockHost && createPortal(referenceSection(true), dockHost)}
       <section className="control-section prompt-section">
         <div className="section-topline compact"><div><span className="section-kicker">CREATIVE DIRECTION</span><h3>Prompt studio</h3></div><div className="prompt-heading-actions"><button type="button" title="Copy prompt" aria-label="Copy prompt" className="text-icon-button" onClick={() => { void copyPrompt(); }}><Clipboard size={16} /></button><button ref={settingsButtonRef} type="button" title="Generation setup" aria-label="Open generation setup" aria-haspopup="dialog" aria-expanded={settingsOpen} className="text-icon-button generation-gear" onClick={openSettings}><Settings size={18}/></button></div></div>
         <div className={`prompt-composer ${promptFocus ? 'focused' : ''}`}>

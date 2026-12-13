@@ -3,7 +3,7 @@ export type WorkspaceTab = 'main' | 'reference' | 'extra';
 export type WorkspaceTool = 'pan' | 'inspect' | 'compare' | 'mask' | 'crop' | 'adjust' | 'board';
 export type GalleryFilter = 'all' | 'keepers' | 'recent';
 export type AspectRatio = '1:1' | '4:3' | '3:4' | '3:2' | '2:3' | '16:9' | '9:16' | '21:9';
-export type CurationState = 'draft' | 'keeper' | 'final' | 'scratchpad' | 'trash' | 'archived';
+export type CurationState = 'draft' | 'maybe' | 'rejected' | 'keeper' | 'final' | 'scratchpad' | 'trash' | 'archived';
 
 export interface StudioAsset {
   id: string;
@@ -25,6 +25,9 @@ export interface StudioAsset {
   /** Optional ancestry metadata; never encoded into the existing image ID. */
   parentId?: string;
   lineageId?: string;
+  batchId?: string;
+  aspect?: number;
+  assetType?: string;
   libraryCategory?: string;
   timestamp?: number;
 }

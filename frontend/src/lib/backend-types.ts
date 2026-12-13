@@ -5,7 +5,7 @@
  * Source code from the ZIP is deliberately not vendored in this public repo.
  */
 
-export type BackendCurationState = 'draft' | 'keeper' | 'final' | 'scratchpad' | 'trash' | 'archived';
+export type BackendCurationState = 'draft' | 'maybe' | 'rejected' | 'keeper' | 'final' | 'scratchpad' | 'trash' | 'archived';
 
 export interface BackendAsset {
   id: string;
@@ -98,6 +98,7 @@ export interface BackendAssetQuery {
   aspect?: 'portrait' | 'landscape' | 'square' | '';
   model?: string;
   sort?: 'newest' | 'oldest' | 'name';
+  offset?: number;
   limit?: number;
 }
 

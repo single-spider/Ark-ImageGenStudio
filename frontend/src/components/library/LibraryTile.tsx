@@ -1,13 +1,16 @@
 import type { MouseEvent } from 'react';
-import { Bookmark, Check, Info, MoreHorizontal } from 'lucide-react';
+import { Bookmark, Check, Info, MoreHorizontal, Plus } from 'lucide-react';
 import type { StudioAsset } from '../../types/studio';
-import { libraryAspect } from '../../lib/library';
+import { libraryAspect, status, reviews, origin } from '../../lib/library';
 
 interface LibraryTileProps {
   asset: StudioAsset;
   selected?: boolean;
   fullRes?: boolean;
   size?: 'mini' | 'full';
+  multi?:boolean;
+  onReference?:()=>void;
+  workingCount?: number;
   priority?: boolean;
   onOpen: () => void;
   onInspect: () => void;
@@ -16,7 +19,7 @@ interface LibraryTileProps {
 }
 
 export function LibraryTile({
-  asset, selected = false, fullRes = false, size = 'mini', priority = false,
+  asset, multi,onReference,workingCount, selected = false, fullRes = false, size = 'mini', priority = false,
   onOpen, onInspect, onContextMenu, onDoubleClick,
 }: LibraryTileProps) {
   return (
@@ -32,18 +35,17 @@ export function LibraryTile({
       <button
         type="button"
         className="ark-tile-open"
-        aria-label={size === 'full' ? `Inspect ${asset.title}; double-click to open in workspace` : `Open ${asset.title} in workspace`}
+        aria-label={size === 'full' ? `Inspect ${asset.title}; double-click to open in workspace` : `Preview ${asset.title} in Extra, double-click to focus`}
         onClick={onOpen}
         onDoubleClick={onDoubleClick}
       />
-      <div className="ark-tile-hover" aria-hidden="true">
-        <span className="ark-tile-title">{asset.title}</span>
-        <span className="ark-tile-subtitle">{asset.model}</span>
-      </div>
-      {asset.keeper && (
+      <span className="origin-chip" title={reviews[status(asset)]}>{workingCount?("+"+workingCount+" · "):""}{origin(asset)==='working'?asset.assetType:origin(asset)}{asset.vaultCategory?' · '+asset.vaultCategory:''}</span>
+      {['maybe','rejected','final'].includes(status(asset))&&<span className="rating-chip" data-rating={status(asset)}>{status(asset)==='final'?'★':reviews[status(asset)]}</span>}
+      {asset.keeper && status(asset)!=='final' && (
         <span className="ark-tile-keeper" aria-label="Keeper" title="Keeper"><Bookmark size={12} fill="currentColor" /></span>
       )}
-      {selected && <span className="ark-tile-selected" aria-hidden="true"><Check size={13} /></span>}
+      {onReference&&<button className="tile-add" title="Add to references" aria-label={'Add reference '+asset.title} onClick={onReference}><Plus size={17}/></button>}
+      {selected && multi && <span className="ark-tile-selected" aria-hidden="true"><Check size={13} /></span>}
       <button type="button" className="ark-tile-info" aria-label={`View detailed information for ${asset.title}`} title="Asset information" onClick={(event) => { event.stopPropagation(); onInspect(); }}><Info size={15} /></button>
       <button type="button" className="ark-tile-more" aria-label={`Actions for ${asset.title}`} title="More actions" onClick={(event) => { event.stopPropagation(); onContextMenu(event); }}><MoreHorizontal size={16} /></button>
     </div>

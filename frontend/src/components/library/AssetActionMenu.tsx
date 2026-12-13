@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Bookmark, Check, CheckSquare, ChevronRight, Copy, FolderPlus, GitCompareArrows, ImagePlus, Images, Layers, Pin, Trash2, X } from 'lucide-react';
 import type { StudioAsset } from '../../types/studio';
+import { useContextMenuPosition } from '../../lib/use-context-menu-position';
 
 export interface AssetMenuTarget {
   id: string;
@@ -35,7 +36,7 @@ export function AssetActionMenu({
   asset, position, onDismiss, onSelect, onOpen, onSetMain, onInspect, onCompare, canvasActions,
   onAddReference, onToggleKeeper, onDelete, onToast, onSaveTags, vaultCategories, onSaveVaultCategory, onOpenPatchStudio,
 }: AssetActionMenuProps) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useContextMenuPosition(position);
   const tags=useAssetTags(s=>s.byAsset[asset.id]);
   const setTags=useAssetTags(s=>s.setTags);
   const [editingTags,setEditingTags]=useState(false);
@@ -47,7 +48,7 @@ export function AssetActionMenu({
 
   useEffect(() => {
     originalFocus.current = document.activeElement as HTMLElement;
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const handlePointer = (event: globalThis.PointerEvent) => {
       if (!ref.current?.contains(event.target as Node)) onDismiss();
     };
@@ -65,7 +66,7 @@ export function AssetActionMenu({
       document.removeEventListener('pointerdown', handlePointer, true);
       document.removeEventListener('keydown', handleKey, true);
     };
-  }, [onDismiss]);
+  }, [onDismiss, ref]);
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if(event.target instanceof HTMLInputElement)return;
@@ -108,13 +109,12 @@ export function AssetActionMenu({
       role="menu"
       aria-label={`Actions for ${asset.title}`}
       className="ark-asset-menu"
-      style={{ left: Math.max(8, Math.min(position.x, window.innerWidth - 235)), top: Math.max(8, Math.min(position.y, window.innerHeight - (canvasActions ? 480 : 375))) }}
       onKeyDown={keys}
     >
       <div className="ark-asset-menu-head"><span>{asset.title}</span><button type="button" aria-label="Close actions" onClick={onDismiss}><X size={13}/></button></div>
       {canvasActions&&<>
         <button type="button" role="menuitem" onClick={()=>act(canvasActions.copy)}><Copy size={15}/> Copy image</button>
-        <button type="button" role="menuitem" onClick={()=>act(canvasActions.save)}><Images size={15}/> Save image as PNG</button>
+        <button type="button" role="menuitem" onClick={()=>act(canvasActions.save)}><Images size={15}/> Export PNG</button>
         <button type="button" role="menuitem" onClick={()=>act(canvasActions.paste)}><ImagePlus size={15}/> Paste image</button>
         <div className="ark-asset-menu-sep"/>
       </>}

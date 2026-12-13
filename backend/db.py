@@ -202,6 +202,8 @@ def init_db() -> None:
                 );
                 """
             )
+            if "before_move" not in {r["name"] for r in conn.execute("PRAGMA table_info(assets)")}:
+                conn.execute("ALTER TABLE assets ADD COLUMN before_move TEXT DEFAULT 'draft'")
             # Seed default Vault Categories if empty
             if conn.execute("SELECT COUNT(*) FROM vault_categories").fetchone()[0] == 0:
                 for cat in DEFAULT_VAULT_CATEGORIES:
@@ -651,6 +653,7 @@ def query_assets(
     model: str = "",
     sort: str = "newest",
     limit: int = 5000,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     with _db_lock:
         conn = get_conn()
@@ -719,14 +722,14 @@ def query_assets(
 
             where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             order_sql = (
-                "ORDER BY original_name ASC"
+                "ORDER BY original_name ASC, id ASC"
                 if sort == "name"
-                else "ORDER BY timestamp_ms ASC"
+                else "ORDER BY timestamp_ms ASC, id ASC"
                 if sort == "oldest"
-                else "ORDER BY timestamp_ms DESC"
+                else "ORDER BY timestamp_ms DESC, id DESC"
             )
-            sql = f"SELECT * FROM assets {where_sql} {order_sql} LIMIT ?"
-            params.append(limit)
+            sql = f"SELECT * FROM assets {where_sql} {order_sql} LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
             rows = conn.execute(sql, params).fetchall()
             return _enrich_with_lineage(conn, [row_to_dict(r) for r in rows])
         finally:

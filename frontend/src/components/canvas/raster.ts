@@ -51,8 +51,13 @@ export function maskRaster(w:number,h:number,edit:Edit,overlay=false,imported?:H
  if(!overlay){const opaque=canvas(w,h),o=opaque.getContext('2d')!;o.fillStyle='black';o.fillRect(0,0,w,h);o.drawImage(out,0,0);return opaque;}
  return out;
 }
-export function imageRaster(image:HTMLImageElement,edit:Edit){
- const source=adjusted(image,edit.adjustments);const r=edit.crop??{x:0,y:0,width:source.width,height:source.height};
+export function imageRaster(image:HTMLImageElement,edit:Edit,annotation?:HTMLCanvasElement,opacity=1){
+ const source=adjusted(image,edit.adjustments);
+ if(annotation){
+   const layer=source.getContext('2d')!;
+   layer.save();layer.globalAlpha=opacity;layer.drawImage(annotation,0,0);layer.restore();
+ }
+ const r=edit.crop??{x:0,y:0,width:source.width,height:source.height};
  const angle=edit.rotation*Math.PI/180;const c=canvas(Math.abs(r.width*Math.cos(angle))+Math.abs(r.height*Math.sin(angle)),Math.abs(r.width*Math.sin(angle))+Math.abs(r.height*Math.cos(angle)));
  const ctx=c.getContext('2d')!;ctx.translate(c.width/2,c.height/2);ctx.rotate(angle);ctx.scale(edit.flipX?-1:1,edit.flipY?-1:1);
  ctx.drawImage(source,r.x,r.y,r.width,r.height,-r.width/2,-r.height/2,r.width,r.height);return c;

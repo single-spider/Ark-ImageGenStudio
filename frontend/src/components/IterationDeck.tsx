@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Bookmark, Check, CopyPlus, GitBranch, GitCompareArrows, ImagePlus,
   MoreHorizontal, Trash2,
 } from 'lucide-react';
 import { arkMotion } from '../lib/motion';
+import { useContextMenuPosition } from '../lib/use-context-menu-position';
 import type { StudioAsset } from '../types/studio';
 
 type MenuAction = 'open' | 'compare' | 'branch' | 'reference' | 'keeper' | 'delete';
@@ -30,6 +32,7 @@ interface IterationDeckProps {
   assets: StudioAsset[];
   totalCount: number;
   activeId: string;
+  onPreview: (id:string)=>void;
   onSelect: (id: string) => void;
   onCompare: (id: string) => void;
   onBranch: (id: string) => void;
@@ -44,17 +47,16 @@ const actions: Array<{ id: MenuAction; label: string; icon: typeof Bookmark }> =
   { id: 'branch', label: 'Branch from here', icon: GitBranch },
   { id: 'reference', label: 'Send to reference', icon: ImagePlus },
   { id: 'keeper', label: 'Toggle Keeper', icon: Bookmark },
-  { id: 'delete', label: 'Remove from preview', icon: Trash2 },
+  { id: 'delete', label: 'Move to Garbage Bin', icon: Trash2 },
 ];
 
 export function IterationDeck({
-  assets, totalCount, activeId, onSelect, onCompare, onBranch,
+  assets, totalCount, activeId, onPreview, onSelect, onCompare, onBranch,
   onSendToReference, onToggleKeeper, onDelete,
 }: IterationDeckProps) {
   const reduceMotion = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const lastTrigger = useRef<HTMLButtonElement | null>(null);
   const scrub = useRef<ScrubState | null>(null);
   const suppressClick = useRef(false);
@@ -62,6 +64,7 @@ export function IterationDeck({
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   const menuAsset = assets.find((asset) => asset.id === menu?.id);
+  const menuRef = useContextMenuPosition(menuAsset ? menu : null);
   const previewing = menu !== null || expanded;
 
   useEffect(() => {
@@ -82,12 +85,12 @@ export function IterationDeck({
     };
     document.addEventListener('pointerdown', dismissOutside, true);
     document.addEventListener('keydown', dismissEscape, true);
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener('pointerdown', dismissOutside, true);
       document.removeEventListener('keydown', dismissEscape, true);
     };
-  }, [menu]);
+  }, [menu, menuRef]);
 
   function openMenu(event: MouseEvent<HTMLButtonElement>, id: string) {
     event.preventDefault();
@@ -96,8 +99,8 @@ export function IterationDeck({
     setExpanded(true);
     setMenu({
       id,
-      x: Math.max(8, Math.min(event.clientX || event.currentTarget.getBoundingClientRect().right, window.innerWidth - 224)),
-      y: Math.max(8, Math.min(event.clientY || event.currentTarget.getBoundingClientRect().top, window.innerHeight - 290)),
+      x: event.clientX || event.currentTarget.getBoundingClientRect().right,
+      y: event.clientY || event.currentTarget.getBoundingClientRect().top,
     });
   }
 
@@ -196,7 +199,7 @@ export function IterationDeck({
       event.preventDefault();
       const bounds = event.currentTarget.getBoundingClientRect();
       lastTrigger.current = event.currentTarget;
-      setMenu({ id: asset.id, x: Math.min(bounds.right, window.innerWidth - 224), y: Math.min(bounds.top, window.innerHeight - 290) });
+      setMenu({ id: asset.id, x: bounds.right, y: bounds.top });
     }
   }
 
@@ -227,7 +230,6 @@ export function IterationDeck({
               key={asset.id}
               data-asset-id={asset.id}
               className={`iteration-thumb iteration-deck-card ${selected ? 'selected' : ''}`}
-              title={`${asset.title} · Click to select · Double-click for Keeper · Right-click for actions`}
               aria-label={`Iteration ${index + 1} of ${totalCount}: ${asset.title}${asset.keeper ? ', Keeper' : ''}`}
               aria-pressed={selected}
               initial={false}
@@ -252,12 +254,12 @@ export function IterationDeck({
                   event.preventDefault();
                   onCompare(asset.id);
                 } else {
-                  onSelect(asset.id);
+                  onPreview(asset.id);
                 }
               }}
               onDoubleClick={(event) => {
                 event.preventDefault();
-                onToggleKeeper(asset.id);
+                onSelect(asset.id);
               }}
               onContextMenu={(event) => openMenu(event, asset.id)}
               onKeyDown={(event) => cardKeys(event, index, asset)}
@@ -272,13 +274,12 @@ export function IterationDeck({
       </div>
       <div className="iteration-hint">Drag to scrub <span>·</span> Double-click to keep <span>·</span> Right-click for actions</div>
 
-      {menu && menuAsset && (
+      {menu && menuAsset && createPortal(
         <div
           ref={menuRef}
           className="iteration-context-menu"
           role="menu"
           aria-label={`Actions for ${menuAsset.title}`}
-          style={{ left: menu.x, top: menu.y }}
           onKeyDown={menuKeys}
         >
           <div className="iteration-menu-heading"><MoreHorizontal size={15} /><span>{menuAsset.title}</span></div>
@@ -297,7 +298,8 @@ export function IterationDeck({
               {id === 'branch' && <CopyPlus size={12} className="iteration-action-trail" />}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

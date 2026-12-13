@@ -223,6 +223,7 @@ def main() -> None:
 
     try:
         data_dir, library_root = seed_synthetic_workspace(work_dir)
+        os.environ["ARK_LEGACY_ROOT"] = str(data_dir / "isolated-legacy")
         os.environ["ARK_STUDIO_DATA"] = str(data_dir)
         os.environ["ARK_LIBRARY_ROOT"] = str(library_root)
         token = "" if args.no_token else (args.token or secrets.token_urlsafe(24))

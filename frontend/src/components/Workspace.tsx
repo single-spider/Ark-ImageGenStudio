@@ -10,6 +10,8 @@ import {GenerationMatrix} from './GenerationMatrix';
 import {CanvasSurface,type CanvasCommands} from './canvas/CanvasSurface';
 import {InfiniteBoard} from './canvas/InfiniteBoard';
 interface WorkspaceProps {
+  previewRevision:number;
+  dockRef:(node:HTMLDivElement|null)=>void;
   assets: StudioAsset[];
   lineage: StudioAsset[];
   lineageCount: number;
@@ -32,8 +34,8 @@ interface WorkspaceProps {
   onSendToReference: (id: string) => void;
   onDeleteAsset: (id: string) => void;
   onToggleKeeper: (id: string) => void;
-  onImportEdited: (file:File,parentId?:string)=>void;
-  onAttachEdited: (file:File)=>void;
+  onImportEdited: (file:File,parentId?:string,kind?:string,snapshot?:string)=>void;
+  onAttachEdited: (file:File,parent?:string,kind?:string)=>void;
   onSaveTags: (id:string,tags:string[])=>Promise<void>;
   vaultCategories?: Array<{ id: string; name: string; color: string }>;
   onSaveVaultCategory?: (id: string, category: string | null) => Promise<void>;
@@ -44,9 +46,10 @@ interface WorkspaceProps {
 
 const tabs:Array<{id:WorkspaceTab;label:string}>=[{id:'main',label:'Main image'},{id:'reference',label:'Reference image'},{id:'extra',label:'Extra image'}];
 const tools=[{id:'pan',label:'Pan image',Icon:Hand},{id:'inspect',label:'Detail lens',Icon:ScanSearch},{id:'compare',label:'Compare images',Icon:GitCompareArrows},{id:'mask',label:'Paint mask',Icon:Brush},{id:'crop',label:'Crop and transform',Icon:Crop},{id:'adjust',label:'Image adjustments',Icon:SlidersHorizontal}] as const;
-export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,extraId:controlledExtraId,onExtraIdChange,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags,vaultCategories,onSaveVaultCategory,onOpenPatchStudio}:WorkspaceProps){
+export function Workspace({previewRevision,dockRef,assets,lineage,lineageCount,activeAsset,compareAsset,referenceAsset,generating,generationModel,tab,tool,zoom,extraId:controlledExtraId,onExtraIdChange,onTabChange,onToolChange,onZoomChange,onSelectAsset,onCompareAsset,onBranchAsset,onSendToReference,onDeleteAsset,onToggleKeeper,onToast,onImportEdited,onAttachEdited,onSaveTags,vaultCategories,onSaveVaultCategory,onOpenPatchStudio}:WorkspaceProps){
  const stageRef=useRef<HTMLDivElement>(null),commands=useRef<CanvasCommands|null>(null);
  const [localExtraId,setLocalExtraId]=useState(''),[boardOpen,setBoardOpen]=useState(false),[iterationsOpen,setIterationsOpen]=useState(false);
+ useEffect(()=>{setBoardOpen(false);setIterationsOpen(false);},[previewRevision]);
  const extraId=controlledExtraId??localExtraId;
  const setExtraId=onExtraIdChange??setLocalExtraId;
  const drawerToggleRef=useRef<HTMLButtonElement>(null);
@@ -62,6 +65,7 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
  <div className="ark-board-host" hidden={!boardOpen}><InfiniteBoard assets={assets} onToast={onToast} onAttach={onAttachEdited}/></div>
  {boardOpen?null:loading?<GenerationMatrix model={generationModel}/>:emptyReference?<div className="canvas-reference-empty">Choose an image in References or right-click any image → Pin to reference.</div>:emptyExtra?<div className="canvas-reference-empty">Click any image in the library to open it in Extra image.</div>:<><div className="stage-ambient" style={{backgroundImage:`url("${source.src}")`}}/><CanvasSurface asset={source} compare={compareAsset} docId={tab+':'+source.id} tool={tool} onTool={onToolChange} onZoom={onZoomChange} onToast={onToast} onImport={onImportEdited} onAttach={onAttachEdited} commands={commands}/></>}
  </div>
+ <div className="reference-host" hidden={boardOpen||iterationsOpen} ref={dockRef}/>
          {iterationsOpen && !loading && (
           <div className="canvas-iteration-drawer" id="canvas-iteration-drawer" role="region" aria-label="Iteration drawer"
             onKeyDown={(event) => {
@@ -75,6 +79,7 @@ export function Workspace({assets,lineage,lineageCount,activeAsset,compareAsset,
               assets={lineage}
               totalCount={lineageCount}
               activeId={activeAsset.id}
+              onPreview={id=>{setExtraId(id);onTabChange('extra');onToolChange('pan');}}
               onSelect={onSelectAsset}
               onCompare={onCompareAsset}
               onBranch={onBranchAsset}

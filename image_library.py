@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif"}
-CATEGORIES = {"source": "Source Images", "generated": "Generated Images", "others": "Others"}
+CATEGORIES = {"source": "Source Images", "generated": "Generated Images", "others": "Others", "working": "Working"}
 
 
 def data_dir():
@@ -40,6 +40,8 @@ def library_id(category, filename):
     if category == "generated" and stem.startswith("output_"):
         return stem
     if category == "source" and stem.startswith(("import_", "split_")):
+        return stem
+    if stem.startswith(("arkwork_", "arkedit_", "arkother_")):
         return stem
     digest = hashlib.sha256(f"{category}/{filename}".encode("utf-8")).hexdigest()[:24]
     return f"download_{digest}"
