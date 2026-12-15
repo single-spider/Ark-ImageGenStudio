@@ -5,6 +5,7 @@ export type PatchTool = 'rect' | 'ellipse' | 'brush' | 'eraser' | 'lasso' | 'pan
 export type MaskMode = 'blackout' | 'keep';
 export type BlackoutFill = '#000000' | '#808080' | '#ffffff';
 export type PatchFitMode = 'exact' | 'contain' | 'cover' | 'stretch';
+export type ColorMatchMode = 'off' | 'lab' | 'mkl' | 'poisson';
 
 export interface CropBox {
   x: number;
@@ -36,6 +37,8 @@ export interface PatchSession {
   patchBrightness: number;
   patchContrast: number;
   patchWarmth: number;
+  colorMatchMode?: ColorMatchMode;
+  colorMatchStrength?: number;
   status: 'idle' | 'ready' | 'patched';
 }
 
@@ -62,7 +65,15 @@ interface PatchStudioState {
     patch: Partial<
       Pick<
         PatchSession,
-        'offsetX' | 'offsetY' | 'scale' | 'opacity' | 'patchBrightness' | 'patchContrast' | 'patchWarmth'
+        | 'offsetX'
+        | 'offsetY'
+        | 'scale'
+        | 'opacity'
+        | 'patchBrightness'
+        | 'patchContrast'
+        | 'patchWarmth'
+        | 'colorMatchMode'
+        | 'colorMatchStrength'
       >
     >,
   ) => void;
@@ -91,6 +102,8 @@ function createSession(sourceAssetId: string): PatchSession {
     patchBrightness: 0,
     patchContrast: 0,
     patchWarmth: 0,
+    colorMatchMode: 'lab',
+    colorMatchStrength: 85,
     status: 'idle',
   };
 }
@@ -197,6 +210,8 @@ export const usePatchStudio = create<PatchStudioState>()(
                   patchBrightness: 0,
                   patchContrast: 0,
                   patchWarmth: 0,
+                  colorMatchMode: 'lab',
+                  colorMatchStrength: 85,
                 },
               }
             : state,

@@ -1,4 +1,5 @@
-import type { BlackoutFill, CropBox, MaskMode, PatchFitMode } from '../../lib/patch-studio';
+import type { BlackoutFill, ColorMatchMode, CropBox, MaskMode, PatchFitMode } from '../../lib/patch-studio';
+import { applyAutoColorMatch } from './patch-color-match';
 
 // Cached soft brush stamp so painting never allocates radial gradients per mousemove
 let cachedStamp: { diameter: number; hardness: number; canvas: HTMLCanvasElement } | null = null;
@@ -353,6 +354,8 @@ export function compositePatch(
     brightness?: number;
     contrast?: number;
     warmth?: number;
+    colorMatchMode?: ColorMatchMode;
+    colorMatchStrength?: number;
   },
 ): HTMLCanvasElement {
   const sw = source.naturalWidth || source.width;
@@ -410,6 +413,16 @@ export function compositePatch(
           : `rgba(82, 164, 255, ${Math.min(0.45, Math.abs(warmth) / 80)})`;
       pctx.fillRect(rect.x, rect.y, rect.width, rect.height);
       pctx.restore();
+    }
+
+    if (options.colorMatchMode && options.colorMatchMode !== 'off') {
+      applyAutoColorMatch(
+        out,
+        patchLayer,
+        activeMask,
+        options.colorMatchMode,
+        options.colorMatchStrength ?? 85,
+      );
     }
 
     pctx.globalCompositeOperation = 'destination-in';

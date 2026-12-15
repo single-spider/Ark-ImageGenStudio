@@ -203,6 +203,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
       brightness: session.patchBrightness,
       contrast: session.patchContrast,
       warmth: session.patchWarmth,
+      colorMatchMode: session.colorMatchMode ?? 'lab',
+      colorMatchStrength: session.colorMatchStrength ?? 85,
     });
     setPreviewCanvas(composited);
   }, [
@@ -440,6 +442,8 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
         brightness: session.patchBrightness,
         contrast: session.patchContrast,
         warmth: session.patchWarmth,
+        colorMatchMode: session.colorMatchMode ?? 'lab',
+        colorMatchStrength: session.colorMatchStrength ?? 85,
       });
       const blob = await canvasToPngBlob(result);
       const file = new File([blob], `${sourceAsset.id}_patched.png`, { type: 'image/png' });
@@ -908,10 +912,43 @@ export function PatchStudio({ assets, onSaveVariant, onToast }: PatchStudioProps
 
                   <div className="ark-patch-card" aria-label="Incoming patch tone match">
                     <div className="ark-patch-card-head">
-                      <strong>Tone Match (Patch Only)</strong>
+                      <strong>Auto Color &amp; Tone Match</strong>
                       <span className="ark-patch-hint">Hold \ to blink</span>
                     </div>
+                    <div className="ark-patch-fit-pills" role="group" aria-label="Auto color match algorithm">
+                      {(
+                        [
+                          { id: 'off', label: 'Off', tip: 'No automatic color matching' },
+                          { id: 'lab', label: 'OKLab', tip: 'Border-ring OKLab mean/std transfer (fast, kills color cast)' },
+                          { id: 'mkl', label: 'MKL', tip: 'Monge-Kantorovich 3×3 covariance color transfer (fixes cross-channel tint)' },
+                          { id: 'poisson', label: 'Poisson', tip: 'Harmonic membrane lighting match (eliminates directional seam gradients)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.tip}
+                          className={(session.colorMatchMode ?? 'lab') === opt.id ? 'is-active' : ''}
+                          onClick={() => setTransform({ colorMatchMode: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="ark-patch-sliders">
+                      {(session.colorMatchMode ?? 'lab') !== 'off' && (
+                        <label>
+                          <span><b>Match strength</b><em>{session.colorMatchStrength ?? 85}%</em></span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={session.colorMatchStrength ?? 85}
+                            onChange={(e) => setTransform({ colorMatchStrength: Number(e.target.value) })}
+                          />
+                        </label>
+                      )}
                       <label>
                         <span><b>Brightness</b><em>{session.patchBrightness >= 0 ? `+${session.patchBrightness}` : session.patchBrightness}%</em></span>
                         <input
