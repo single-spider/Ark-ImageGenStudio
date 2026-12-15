@@ -5,6 +5,7 @@ import { ReferencePicker } from './ReferencePicker';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, CircleHelp, Clipboard, Eye, EyeOff, ImagePlus, LoaderCircle, Minus, Plus, Settings, Sparkles, TestTube, WandSparkles, X, ClipboardPaste, FolderOpen, Layers, History, LibraryBig } from 'lucide-react';
 import { PromptHistory } from './PromptHistory';
+import { ModdingStudioPopup } from './ModdingStudioPopup';
 import { SEEDREAM_MODELS, type AspectRatio, type ReferenceSlot, type StudioAsset } from '../types/studio';
 
 interface StudioControlsProps {
@@ -71,6 +72,7 @@ export function StudioControls({
   const [localProEp, setLocalProEp] = useState(apiConfig?.proEndpointId ?? '');
   const pickerSlot = picker ? references.find(ref => ref.id === picker.id) ?? { id: picker.id, title: 'Add reference', role: 'Reference', src: null, enabled: false } : undefined;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLButtonElement | null>(null);
+  const [modStudioAnchor, setModStudioAnchor] = useState<HTMLButtonElement | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -80,12 +82,13 @@ export function StudioControls({
   const ratios = availableRatios.length ? availableRatios : quickRatios;
   const pxSize = modelCfg.resolutions[resolution]?.[ratio] || '2048x2048';
 
-  useEffect(() => { if (!visible) { setPicker(null); setHistoryAnchor(null); setManageOpen(false); settingsRef.current?.close(); } }, [visible]);
+  useEffect(() => { if (!visible) { setPicker(null); setHistoryAnchor(null); setModStudioAnchor(null); setManageOpen(false); settingsRef.current?.close(); } }, [visible]);
   const attachments = references.filter(r => r.src);
   const remaining = Math.max(0, modelCfg.max_reference_images - attachments.length);
   function newId() { return 'ref-' + crypto.randomUUID(); }
   function openPicker(anchor: HTMLButtonElement, id = newId()) {
     setHistoryAnchor(null);
+    setModStudioAnchor(null);
     setPicker({ id, anchor });
   }
   function importFiles(files: File[]) {
@@ -245,8 +248,8 @@ export function StudioControls({
           <div className="prompt-composer-bottom"><span><span className="kbd">Ctrl</span> + <span className="kbd">Enter</span> to generate</span><span className="prompt-mode">TEXT TO IMAGE</span></div>
         </div>
         <div className="ark-prompt-commands">
-          <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(historyAnchor)} onClick={event => { setPicker(null); setHistoryAnchor(historyAnchor ? null : event.currentTarget); }}><History size={18}/><span>Prompt history</span></button>
-          <button type="button" aria-disabled="true" title="Wild Studio is planned" onClick={() => onToast('Wild Studio', 'Prompt library and wildcards are planned.')}><LibraryBig size={18}/><span>Wild Studio</span><span className="ark-coming-soon">Soon</span></button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(historyAnchor)} onClick={event => { setPicker(null); setModStudioAnchor(null); setHistoryAnchor(historyAnchor ? null : event.currentTarget); }}><History size={18}/><span>Prompt history</span></button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(modStudioAnchor)} title="Open Character Modding Studio" onClick={event => { setPicker(null); setHistoryAnchor(null); setModStudioAnchor(modStudioAnchor ? null : event.currentTarget); }}><LibraryBig size={18}/><span>Mod Studio</span></button>
         </div>
         {ratioField('quick')}
       </section>
@@ -292,6 +295,7 @@ export function StudioControls({
         )}
       </div>
       {historyAnchor && <PromptHistory anchor={historyAnchor} assets={assets} onClose={() => setHistoryAnchor(null)} onRestore={value => { onPromptChange(value); setHistoryAnchor(null); }} onSaveDraft={saveDraft} onRestoreDraft={() => { restoreDraft(); setHistoryAnchor(null); }} onToast={onToast}/>}
+      {modStudioAnchor && <ModdingStudioPopup anchor={modStudioAnchor} prompt={prompt} onPromptChange={onPromptChange} onClose={() => setModStudioAnchor(null)} onToast={onToast}/>}
       {picker && pickerSlot && <ReferencePicker key={picker.id} anchor={picker.anchor} slot={pickerSlot} assets={assets}
         onClose={() => setPicker(null)}
         onPick={(asset) => { onReferencePick(picker.id, asset); setPicker(null); }}
